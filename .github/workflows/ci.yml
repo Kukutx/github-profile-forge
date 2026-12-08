@@ -18,6 +18,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build:assets
+      - run: npm run worker:check
       - uses: actions/upload-artifact@v4
         with:
           name: profile-forge-preview-assets

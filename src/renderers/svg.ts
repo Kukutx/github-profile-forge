@@ -1,7 +1,7 @@
 import { theme } from '../themes/index.ts';
 import type { ThemeName } from '../core/types.ts';
 export function escapeXml(value: string): string {
-  return value.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
+  return Array.from(value,c=>{const n=c.codePointAt(0)!;return n===9||n===10||n===13||n>=32&&n<=0xd7ff||n>=0xe000&&n<=0xfffd||n>=0x10000&&n<=0x10ffff?c:'\uFFFD';}).join('').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
 }
 export function svg(width: number, height: number, title: string, content: string): string {
   return '<svg xmlns="http://www.w3.org/2000/svg" width="'+width+'" height="'+height+'" viewBox="0 0 '+width+' '+height+'" role="img"><title>'+escapeXml(title)+'</title>'+content+'</svg>';

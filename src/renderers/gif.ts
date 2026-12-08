@@ -1,20 +1,22 @@
 // GIF89a with a global 256-color palette derived from the first raster.
 // Uses legal clear codes at bounded intervals; no native dependencies.
 class Bytes {
-  data:number[]=[];
-  byte(...n:number[]){for(const b of n)this.data.push(b&255);}
+  private data=new Uint8Array(1024);
+  private length=0;
+  byte(...n:number[]){if(this.length+n.length>this.data.length){const grown=new Uint8Array(Math.max(this.data.length*2,this.length+n.length));grown.set(this.data);this.data=grown;}for(const b of n)this.data[this.length++]=b&255;}
   word(n:number){this.byte(n,n>>>8);}
   text(s:string){for(const c of s)this.byte(c.charCodeAt(0));}
-  finish(){return Uint8Array.from(this.data);}
+  finish(){return this.data.slice(0,this.length);}
 }
 type RGB=[number,number,number];
 function rgb(c:number):RGB{return [c&255,(c>>>8)&255,(c>>>16)&255];}
 function paletteFor(frame:Uint32Array):RGB[]{
   const counts=new Map<number,number>();
   for(const c of frame)counts.set(c,(counts.get(c)??0)+1);
-  const items=[...counts].map(([c,n])=>({rgb:rgb(c),n}));
-  const boxes=[items];
-  while(boxes.length<256){
+  const dominant=[...counts].reduce((a,b)=>a[1]>=b[1]?a:b);
+  const items=[...counts].filter(([c])=>c!==dominant[0]).map(([c,n])=>({rgb:rgb(c),n}));
+  const boxes=items.length?[items]:[];
+  while(boxes.length<255){
     let best=-1,axis=0,score=-1;
     for(let j=0;j<boxes.length;j++){
       const box=boxes[j];if(box.length<2)continue;
@@ -35,11 +37,11 @@ function paletteFor(frame:Uint32Array):RGB[]{
     return [0,1,2].map(k=>Math.round(box.reduce((n,e)=>n+e.rgb[k]*e.n,0)/total)) as RGB;
   });
   // Keep the most important flat background exact.
-  const dominant = [...counts].reduce((a,b)=>a[1]>=b[1]?a:b); p[0]=rgb(dominant[0]);
+  p.unshift(rgb(dominant[0]));
   while(p.length<256)p.push([0,0,0]);return p;
 }
 export function encodeGif(frames:Iterable<Uint32Array>,width:number,height:number,delay=12):Uint8Array{
-  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>65535||height>65535||!Number.isInteger(delay)||delay<1||delay>65535)throw new Error('Invalid GIF dimensions or delay');
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>65535||height>65535||width*height>262144||!Number.isInteger(delay)||delay<1||delay>65535)throw new Error('Invalid GIF dimensions or delay');
   const iter=frames[Symbol.iterator](),first=iter.next();
   if(first.done)throw new Error('No frames');
   if(first.value.length!==width*height)throw new Error('Invalid raster');
@@ -72,6 +74,6 @@ export function encodeGif(frames:Iterable<Uint32Array>,width:number,height:numbe
     const data=codes.finish();
     for(let i=0;i<data.length;i+=255){const block=data.subarray(i,i+255);out.byte(block.length,...block);}out.byte(0);
   }
-  frame(first.value);for(let n=iter.next();!n.done;n=iter.next())frame(n.value);
+  frame(first.value);let count=1;for(let n=iter.next();!n.done;n=iter.next()){if(++count>120)throw new Error('GIF frame budget exceeded');frame(n.value);}
   out.byte(0x3b);return out.finish();
 }

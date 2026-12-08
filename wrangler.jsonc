@@ -7,9 +7,20 @@
     "binding": "ASSETS"
   },
   "vars": {
-    "ALLOW_PIXEL_RENDER": "0"
+    "ALLOW_PIXEL_RENDER": "0",
+    "PROFILE_ALLOWLIST": ""
   },
   "observability": {
     "enabled": true
-  }
+  },
+  "ratelimits": [
+    {
+      "name": "RENDER_LIMITER",
+      "namespace_id": "1489005479",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
+    }
+  ]
 }
