@@ -10,3 +10,7 @@ output/
 .DS_Store
 public/.generated-*/
 public/.backup-*/
+
+.public-profile-forge-build.lock/
+.public-pf-stage-*/
+.public-pf-backup-*/
