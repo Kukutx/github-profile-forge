@@ -16,16 +16,17 @@ An extensible TypeScript/Node.js engine for GitHub profile README images: authen
 | snake | SVG | Calendar | Animated serpentine traversal of the contribution calendar |
 | typing | SVG | No | Configurable animated text banner |
 
-Balote and Laundry are autonomous scene replays, not interactive games inside README; they do not depend on profile data. They share the original software rasterizer. The snake is an independently implemented continuous traversal, not the Platane snake algorithm. Animation may restart visibly at the loop boundary. GIF color quantization is lossy when the sequence contains more than 256 colors.
+Balote and Laundry are autonomous scene replays, not interactive games inside README; they do not depend on profile data. They share the original software rasterizer. The snake is an independently implemented continuous traversal, not the Platane snake algorithm. Animation may restart visibly at the loop boundary. GIF color quantization is lossy when the sequence contains more than 256 colors. Simulation uses a per-scene 60 Hz fixed step; changing output FPS changes sampling rather than physics. The pixel adapter composites translucent pixels onto the selected theme for consistent PNG/SVG/GIF output.
 
 ## Local development
 
 Requires Node.js 22.16 or newer.
 
 ```sh
-npm install
+npm ci
 npm run typecheck
 npm test
+npm run test:adversarial
 npm run dev
 ```
 
@@ -59,7 +60,7 @@ npm run deploy
 
 The build generates all declared pre-rendered assets (currently 12 images: two scenes × two themes × three formats). By default the Worker serves these without running expensive rasterization. Custom scene parameters are available locally and in CLI; a Worker can explicitly opt in with `ALLOW_PIXEL_RENDER=1` after measuring its plan's CPU and memory budget. The project does not assume a paid plan.
 
-Dynamic profile requests are cached using normalized, validated parameters. All uncached dynamic render requests use Cloudflare's Rate Limiting binding. Arbitrary typing banners bypass the Worker edge cache to avoid high-cardinality cache pollution. Its default budget is 30 cache misses/minute per Cloudflare location, approximate rather than a global hard quota. Set `PROFILE_ALLOWLIST` to comma-separated usernames (for example `Kukutx`) to operate a personal deployment; empty means public profile rendering. Change the rate-limiter namespace if it collides with an existing namespace in your Cloudflare account. Keep the token restricted even when using an allowlist.
+Dynamic profile requests use bounded, validated cache keys and completed-data caches. The Worker does not share pending upstream I/O between invocations. Its edge cache includes the deployed version and optional CACHE_NAMESPACE. Invalid cache entries or cache I/O failures are treated as misses; the limiter fails closed for dynamic misses. All uncached dynamic render requests use Cloudflare's Rate Limiting binding. Arbitrary typing banners bypass the Worker edge cache to avoid high-cardinality cache pollution. Its default budget is 30 cache misses/minute per Cloudflare location, approximate rather than a global hard quota. Set `PROFILE_ALLOWLIST` to comma-separated usernames (for example `Kukutx`) to operate a personal deployment; empty means public profile rendering. Change the rate-limiter namespace if it collides with an existing namespace in your Cloudflare account. Keep the token restricted even when using an allowlist.
 
 ```sh
 npm run worker:dev
@@ -123,8 +124,12 @@ scripts/          Registry-driven pre-render and Worker smoke test
 tests/            Contract, provider, rendering, HTTP, security regressions
 ```
 
-Add a module implementing `Component` (or use `pixelComponent`), then register it once in `src/index.ts`. API routes, parameter validation, the manifest, gallery controls, CLI flags, and pre-rendered builds discover the declaration automatically. The base supports lightweight dynamic, pre-rendered, and opt-in compute-heavy execution. For new profile-driven or different-size pixel scenes, use `definePixelComponent` with an async context-aware scene factory. See [architecture](docs/architecture.md), [extension guide](docs/adding-components.md), and [audit notes](docs/audit-v0.2.md).
+Add a module implementing `Component` (or use `pixelComponent`), then register it once in `src/index.ts`. API routes, parameter validation, the manifest, gallery controls, CLI flags, and pre-rendered builds discover the declaration automatically. The base supports lightweight dynamic, pre-rendered, and opt-in compute-heavy execution. For new profile-driven or different-size pixel scenes, use `definePixelComponent` with an async context-aware scene factory. See [architecture](docs/architecture.md), [extension guide](docs/adding-components.md), and [v0.3 adversarial audit](docs/audit-v0.3.md).
 
 ## Credits and license
 
 ProfileForge is MIT licensed. The original software rasterizer and Balote/Rooftop Laundry scenes are adapted from [Pixel Plays](https://github.com/amirmushichge/pixel-plays), copyright (c) 2026 Amir Mushich, MIT. See [upstream license](LICENSES/Pixel-Plays.txt). The upstream browser UI, input, and audio were removed; automatic input and deterministic seeding were added. No upstream music or image assets are distributed.
+
+## Verification and release policy
+
+Run `npm ci`, `npm run typecheck`, `npm test`, and `npm run build`. The adversarial suite uses deterministic input fuzzing, synthetic upstream/edge-cache faults and a test-only extension registered through all consumer surfaces. See [v0.3 audit](docs/audit-v0.3.md) for verified scope and remaining limitations. The dependency lockfile is checked in; CI uses `npm ci` and separately checks npm advisories at high severity.

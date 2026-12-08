@@ -47,3 +47,7 @@ Implement the `PixelScene` interface: width, height, advance(seconds), and rende
 ## Parameter schema
 
 Integer, enum, boolean and string declarations are supported. Give each a valid default, meaningful label, and bounds or allowed values. Defaults must be safe and usable. `username`, `theme`, `format`, `out`, and `help` are reserved. Keep revisions updated if output semantics change. Avoid arbitrary user-controlled URL fetching, unescaped SVG, unbounded sizes, and private-data access.
+
+## Extension acceptance checks
+
+The test-only component in `tests/fixtures/extension.ts` exercises signed integer, enum, boolean and string parameters. `tests/adversarial.test.ts` registers it into an independent registry and validates CLI parsing, HTTP/Worker resolution, the gallery, public manifest and default asset planning. For a new component, follow this same contract. No hard-coded routing or build changes are needed for existing image formats and data capabilities. New output codecs or new provider capabilities require explicit implementation of their shared interfaces. Schema limits are 16 custom parameters, 512 UTF-16 code units per string, and a 4,096-character encoded query. Signed integer CLI values use `--offset=-3`. Pixel-specific `seed`, `frames`, `fps`, and `start` cannot be redeclared by a scene. Scene frames are composited onto the theme; direct GIF encoder input must be opaque. Only trusted, reviewed component modules belong in the registry.
