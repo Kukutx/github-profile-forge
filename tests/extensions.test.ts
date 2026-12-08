@@ -25,7 +25,7 @@ test('cache key normalizes defaults, order, case and integer syntax',()=>{
   const b=resolveImage(new URL(req('/api/heatmap?year=rolling&format=svg&theme=light&username=test').url),{provider})!;
   assert.equal(a.key.toString(),b.key.toString());
   const c=registry.get('laundry')!,opts=componentOptions(c,new URLSearchParams('seed=0001'));
-  assert.equal(canonicalParams(c,opts).get('seed'),'1');assert.equal(assetPath(c,opts),'/generated/laundry-light.png');
+  assert.equal(canonicalParams(c,opts).has('seed'),false);assert.equal(assetPath(c,opts),'/generated/laundry-light.png');
   assert.equal(assetPath(c,componentOptions(c,new URLSearchParams('seed=2'))),undefined);
 });
 test('conditional requests, HEAD, invalid methods, and profile access policy',async()=>{

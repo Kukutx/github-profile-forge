@@ -23,6 +23,10 @@ export function pixelComponent(id:string,title:string,description:string,create:
 }
 /** General adapter for arbitrary dimensions, async/profile-driven scenes and scene-specific parameters. */
 export function definePixelComponent(def:PixelComponentDefinition):Component{
+  // Copy definition at creation; later mutation of caller-owned configuration must not change behavior.
+  def={...def,dimensions:def.dimensions?{...def.dimensions}:undefined};
+  for(const key of Object.keys(def.parameters??{}))if(Object.hasOwn(sceneParameters,key))throw new Error('Reserved pixel parameter: '+key);
+  if(def.initialTime!==undefined&&(!Number.isFinite(def.initialTime)||def.initialTime<0||def.initialTime>12))throw new Error('Invalid scene initial time');
   const {id,title,description}=def,requiresProfile=def.requiresProfile??false;
   return {id,title,description,category:'pixel',execution:def.execution??(requiresProfile?'compute':'pre-rendered'),formats:['png','gif','svg'],defaultFormat:'png',previewFormat:'gif',requiresProfile,dataNeeds:def.dataNeeds,parameters:{...def.parameters,...sceneParameters},dimensions:def.dimensions,revision:def.revision??1,
     async render(context){
@@ -33,8 +37,9 @@ export function definePixelComponent(def:PixelComponentDefinition):Component{
       scene.advance((def.initialTime??1.5)+start);
       const dark=options.theme==='dark';
       function raster(){
-        const p=scene.render();
-        if(p.length!==width*height)throw new Error('Invalid scene frame');
+        const frame=scene.render();
+        if(!(frame instanceof Uint32Array)||frame.length!==width*height)throw new Error('Invalid scene frame');
+        const p=frame.slice();
         if(dark){
           const mask=scene.backgroundMask?.();
           if(mask&&mask.length!==p.length)throw new Error('Invalid scene background mask');
