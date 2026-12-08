@@ -34,3 +34,7 @@ Asset builds stage the full set before replacing the generated directory, so an 
 ## Theme and provider extensibility (v0.4)
 
 Theme names, palette tokens, calendar colors, snake colors and pixel backgrounds are derived from `src/themes/catalog.ts`. The palette catalog is immutable; adding Nord exercises this single source of truth. The asset planner and gallery derive variants from the catalog. A source may implement calendar, overview or the legacy combined profile method. A per-render adapter validates identity, dates, totals, language counts and colors; unsupported capabilities fail explicitly. This adapter does not authorize or sandbox arbitrary component code. The existing component discovery array is preserved; `/api/manifest` has a separately versioned discovery schema.
+
+## Patch 0.4.1
+
+Node HTTP requests preserve headers, including entity validators. Pre-rendered assets follow the declared component cache lifetime. Asset publication uses an exclusive directory lock and an isolated staging directory outside public assets. A failed render retains the last successful output; if rollback itself fails the previous build is preserved in the backup directory. A killed process may leave a lock requiring manual recovery. Browser checks use installed headless Chrome via DevTools, with no added project dependency. Portability CI covers Windows and macOS with Node 22 and Linux with Node 24. Local Worker checks compare each default asset byte-for-byte to its built image.

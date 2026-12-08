@@ -15,4 +15,13 @@ test "$(od -An -tx1 -N8 /tmp/pf-laundry.png | tr -d ' \n')" = '89504e470d0a1a0a'
 curl -fsS 'http://127.0.0.1:8791/api/typing?motion=false' | grep -q '<svg'
 test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8791/api/stats?username=test')" = 503
 test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8791/api/laundry?seed=2')" = 422
-echo 'Worker HTTP smoke tests passed'
+for file in public/generated/*; do
+  name="$(basename "$file")"
+  component="${name%-*}"
+  theme_format="${name##*-}"
+  theme="${theme_format%.*}"
+  format="${theme_format##*.}"
+  curl -fsS "http://127.0.0.1:8791/api/$component?theme=$theme&format=$format" -o /tmp/pf-asset-check
+  cmp "$file" /tmp/pf-asset-check
+done
+echo 'Worker HTTP smoke tests passed; all pre-rendered assets match their built bytes'

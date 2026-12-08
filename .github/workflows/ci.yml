@@ -23,6 +23,7 @@ jobs:
       - run: npm run generate -- --list
       - run: npm run generate -- typing --text 'CI preview' --motion false --out output/ci.svg
       - run: npm run build:assets
+      - run: npm run test:browser
       - run: npm run worker:check
       - run: bash scripts/smoke-worker.sh
       - uses: actions/upload-artifact@v4
@@ -56,3 +57,26 @@ jobs:
         with:
           node-version: '22'
       - run: npm audit --audit-level=high
+  portability:
+    name: Node portability (${{ matrix.os }} / Node ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            node: '22'
+          - os: macos-latest
+            node: '22'
+          - os: ubuntu-latest
+            node: '24'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build:assets

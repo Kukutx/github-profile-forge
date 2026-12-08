@@ -20,7 +20,8 @@
     "worker:check": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
     "check:github": "node --experimental-strip-types scripts/check-github.ts",
     "test:adversarial": "node --experimental-strip-types --test tests/adversarial.test.ts",
-    "test:compat": "node --experimental-strip-types --test tests/compatibility.test.ts"
+    "test:compat": "node --experimental-strip-types --test tests/compatibility.test.ts",
+    "test:browser": "node --experimental-strip-types scripts/check-browser.ts"
   },
   "devDependencies": {
     "@types/node": "22.15.3",
