@@ -35,7 +35,7 @@ function paletteFor(frame:Uint32Array):RGB[]{
     return [0,1,2].map(k=>Math.round(box.reduce((n,e)=>n+e.rgb[k]*e.n,0)/total)) as RGB;
   });
   // Keep the most important flat background exact.
-  p[0]=[255,255,255];
+  const dominant = [...counts].reduce((a,b)=>a[1]>=b[1]?a:b); p[0]=rgb(dominant[0]);
   while(p.length<256)p.push([0,0,0]);return p;
 }
 export function encodeGif(frames:Iterable<Uint32Array>,width:number,height:number,delay=12):Uint8Array{

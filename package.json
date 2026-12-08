@@ -1,0 +1,26 @@
+{
+  "name": "github-profile-forge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Extensible GitHub profile README component engine",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "dev": "node --experimental-strip-types src/server.ts",
+    "generate": "node --experimental-strip-types src/cli.ts",
+    "build:assets": "node --experimental-strip-types scripts/build-assets.ts",
+    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && npm run build:assets",
+    "worker:dev": "npm run build:assets && wrangler dev",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3",
+    "typescript": "5.8.3",
+    "wrangler": "^4.0.0"
+  }
+}

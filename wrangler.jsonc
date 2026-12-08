@@ -1,0 +1,15 @@
+{
+  "name": "github-profile-forge",
+  "main": "src/api/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "vars": {
+    "ALLOW_PIXEL_RENDER": "0"
+  },
+  "observability": {
+    "enabled": true
+  }
+}
