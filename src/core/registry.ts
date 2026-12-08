@@ -1,6 +1,7 @@
 import { InputError,componentOptions,canonicalParams,MAX_PARAMETERS,parseValue } from './options.ts';
 import { formats } from './types.ts';
-import type { Component, RenderContext, RenderResult,ParameterSpec } from './types.ts';
+import { renderProvider } from './data.ts';
+import type { Component, RenderContext, RenderResult,ParameterSpec,DataSource } from './types.ts';
 const reserved=new Set(['username','theme','format','__proto__','constructor','prototype','out','help','toString','valueOf','hasOwnProperty']);
 const policies=new Set(['dynamic','pre-rendered','compute']);
 const capabilities=new Set(['calendar','overview']);
@@ -68,14 +69,15 @@ export class Registry {
   get(id: string): Component | undefined { return this.items.get(id); }
   list(): readonly Component[] { return [...this.items.values()]; }
   options(id:string,params:URLSearchParams){const c=this.get(id);if(!c)throw new InputError('Unknown component');return componentOptions(c,params);}
-  async render(id: string, context: RenderContext): Promise<RenderResult> {
+  async render(id: string, context: Omit<RenderContext,'provider'>&{provider?:DataSource}): Promise<RenderResult> {
     const component=this.get(id);
     if(!component)throw new InputError('Unknown component');
     if(!component.formats.includes(context.options.format))throw new InputError('Unsupported output format');
     if(component.requiresProfile&&!context.options.username)throw new InputError('username is required');
     if(component.requiresProfile&&!context.provider)throw new Error('GitHub data provider is not configured');
     const options=componentOptions(component,canonicalParams(component,context.options));
-    const result=await component.render({...context,options});
+    const provider=component.requiresProfile?renderProvider(context.provider!,options.username!):undefined;
+    const result=await component.render({options,provider});
     validateImage(result,options.format);
     return result;
   }

@@ -2,12 +2,13 @@ import { registry as defaultRegistry } from '../index.ts';
 import { InputError,componentOptions,assetPath,canonicalParams,MAX_QUERY_LENGTH } from '../core/options.ts';
 import type { Registry } from '../core/registry.ts';
 import { GitHubError } from '../providers/github.ts';
-import type { Component,RenderOptions,DataProvider } from '../core/types.ts';
+import { DataError } from '../core/data.ts';
+import type { Component,RenderOptions,DataSource } from '../core/types.ts';
 import { gallery } from './gallery.ts';
 import { svg,escapeXml } from '../renderers/svg.ts';
 export interface Runtime {
   registry?:Registry;
-  provider?: DataProvider;
+  provider?: DataSource;
   allowPixelRender?: boolean;
   profileAllowlist?:ReadonlySet<string>;
   cacheNamespace?:string;
@@ -43,8 +44,8 @@ export function resolveImage(url:URL,runtime:Runtime):ImageRequest|undefined{
   return {component,options,asset,key};
 }
 export function asError(error:unknown):Response{
-  const status=error instanceof InputError?400:error instanceof GitHubError?error.status:502;
-  const message=error instanceof InputError||error instanceof GitHubError?error.message:'Unable to render component';
+  const status=error instanceof InputError?400:error instanceof GitHubError||error instanceof DataError?error.status:502;
+  const message=error instanceof InputError||error instanceof GitHubError||error instanceof DataError?error.message:'Unable to render component';
   return imageError(message,status,error instanceof GitHubError?error.retryAfter:undefined);
 }
 export function imageContentType(format:string):string{return format==='svg'?'image/svg+xml':'image/'+format;}

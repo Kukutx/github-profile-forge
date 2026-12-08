@@ -2,7 +2,7 @@ import type { Component,ProfileData,CalendarData,OverviewData,RenderContext } fr
 import { card,escapeXml } from '../renderers/svg.ts';
 import { theme } from '../themes/index.ts';
 import { streaks } from '../core/statistics.ts';
-import { calendarFor,calendarGrid,periodLabel,periodEnd,yearParameter,requestedYear } from '../core/calendar.ts';
+import { calendarFor,calendarGrid,periodLabel,periodEnd,yearParameter } from '../core/calendar.ts';
 const num=(n:number)=>n.toLocaleString('en-US');
 const text=(x:number,y:number,value:string,size=14,extra='')=>'<text x="'+x+'" y="'+y+'" font-size="'+size+'" '+extra+'>'+escapeXml(value)+'</text>';
 const svgResult=(body:string)=>({contentType:'image/svg+xml',body});
@@ -13,7 +13,8 @@ function calendarCard(id:string,title:string,description:string,draw:(p:Calendar
 function overviewFor(c:RenderContext):Promise<OverviewData>{const provider=c.provider!;return provider.overview?provider.overview(c.options.username!):provider.profile(c.options.username!);}
 export const stats:Component={id:'stats',title:'GitHub statistics',description:'Contributions, public repository count, repository stars and followers.',category:'data',formats:['svg'],requiresProfile:true,dataNeeds:['calendar','overview'],parameters:{year:yearParameter},revision:2,
   async render(c){
-    const p:ProfileData=requestedYear(c)===undefined&&!c.provider!.overview?await c.provider!.profile(c.options.username!):{...(await overviewFor(c)),...(await calendarFor(c))};
+    const [overview,calendar]=await Promise.all([overviewFor(c),calendarFor(c)]);
+    const p:ProfileData={...overview,...calendar};
     const t=theme(c.options.theme),metrics=[['Contributions ('+periodLabel(p)+')',p.total],['Public repositories',p.repositories],['Stars on public repositories',p.stars],['Followers',p.followers]] as const;
     return svgResult(card(420,212,p.login+' GitHub statistics',c.options.theme,text(20,32,p.login+' · GitHub statistics',17,'font-weight="600"')+metrics.map(([label,n],i)=>text(20,66+36*i,label,13,'fill="'+t.muted+'"')+text(400,66+36*i,num(n),19,'text-anchor="end" font-weight="600"')).join('')));
   }};

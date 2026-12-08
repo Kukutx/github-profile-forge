@@ -7,7 +7,7 @@ import type { Component,DataProvider,CalendarData } from '../src/core/types.ts';
 import { calendarGrid } from '../src/core/calendar.ts';
 const req=(path:string,init?:RequestInit)=>new Request('https://profile-forge.test'+path,init);
 const cal:CalendarData={login:'Test',total:3,days:[{date:'2026-01-01',count:1,level:4},{date:'2026-01-20',count:2,level:1}]};
-const provider:DataProvider={profile:async()=>({...cal,followers:1,repositories:1,stars:0}),calendar:async(_u,year)=>({...cal,year}),overview:async()=>({login:'Test',followers:1,repositories:2,stars:3,languages:[{name:'TypeScript',repositories:1,color:'#3178c6'}]})};
+const provider:DataProvider={profile:async()=>({...cal,followers:1,repositories:1,stars:0}),calendar:async(_u,year)=>({...cal,year,days:year===undefined?cal.days:cal.days.map(d=>({...d,date:String(year)+d.date.slice(4)}))}),overview:async()=>({login:'Test',followers:1,repositories:2,stars:3,languages:[{name:'TypeScript',repositories:1,color:'#3178c6'}]})};
 test('registry-driven API accepts a new component without routing edits',async()=>{
   const component:Component={id:'example',title:'<Example>',category:'decoration',formats:['svg'],requiresProfile:false,parameters:{value:{type:'integer',label:'Value',default:7,min:1,max:10}},render:({options})=>({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg"><text>'+options.params?.value+'</text></svg>'})};
   const r=new Registry().register(component);

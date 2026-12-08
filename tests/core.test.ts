@@ -23,13 +23,15 @@ test('streak handles gaps, yesterday grace, and UTC month boundaries',()=>{
   assert.deepEqual(streaks([{date:'2026-01-31',count:1},{date:'2026-02-01',count:1}],'2026-02-01'),{current:2,longest:2});
   assert.equal(contributionLevel(0,10),0);assert.equal(contributionLevel(10,10),4);
 });
-test('cards render with a real provider contract and XML-escaped values',async()=>{
+test('cards reject invalid provider identity and render validated data',async()=>{
   const mock:DataProvider={profile:async()=>({...sample,login:'<bad>&'})};
   for(const id of ['stats','streak','heatmap','activity']){
-    const result=await registry.render(id,{options:optionsFrom(new URLSearchParams('username=Test&theme=dark')),provider:mock});
+    const options=optionsFrom(new URLSearchParams('username=Test&theme=dark'));
+    await assert.rejects(registry.render(id,{options,provider:mock}),/unexpected profile identity/);
+    const result=await registry.render(id,{options,provider});
     assert.equal(result.contentType,'image/svg+xml');assert.equal(typeof result.body,'string');
     assert.match(result.body as string,/^<svg /);assert.doesNotMatch(result.body as string,/<bad>/);
-    assert.match(result.body as string,/&lt;bad&gt;&amp;/);
+    assert.match(result.body as string,/Test/);
   }
 });
 test('GitHub provider separates calendar and public repository pagination',async()=>{

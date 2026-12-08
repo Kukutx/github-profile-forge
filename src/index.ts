@@ -11,3 +11,6 @@ export { githubProvider,cachedProvider } from './providers/github.ts';
 export { pixelComponent,definePixelComponent } from './engine/pixel-component.ts';
 export type * from './core/types.ts';
 export type * from './engine/scene.ts';
+
+export { renderProvider,validateCalendar,validateOverview,DataError } from './core/data.ts';
+export { themes,themeNames,theme } from './themes/index.ts';

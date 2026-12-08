@@ -13,10 +13,13 @@ export interface OverviewData { login:string;
   languages?: readonly LanguageCount[];
 }
 export interface ProfileData extends CalendarData,OverviewData {}
-export interface DataProvider {
-  profile(username: string): Promise<ProfileData>;
+export interface DataSource {
+  profile?(username: string): Promise<ProfileData>;
   calendar?(username: string,year?:number): Promise<CalendarData>;
   overview?(username:string): Promise<OverviewData>;
+}
+export interface DataProvider extends DataSource {
+  profile(username:string):Promise<ProfileData>;
 }
 export type ParameterValue = string|number|boolean;
 export type ParameterSpec =
