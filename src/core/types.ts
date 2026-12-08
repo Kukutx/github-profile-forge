@@ -3,17 +3,19 @@ export const formats = ['svg','png','gif'] as const;
 export type ThemeName = 'light' | 'dark';
 export const themeNames = ['light','dark'] as const;
 export interface ContributionDay { date: string; count: number; level?: 0|1|2|3|4 }
-export interface CalendarData { login:string; total:number; days: readonly ContributionDay[] }
+export interface CalendarData { login:string; total:number; days: readonly ContributionDay[]; year?:number }
 export interface LanguageCount { name:string; repositories:number; color?:string }
-export interface ProfileData extends CalendarData {
+export interface OverviewData { login:string;
   followers: number;
   repositories: number;
   stars: number;
   languages?: readonly LanguageCount[];
 }
+export interface ProfileData extends CalendarData,OverviewData {}
 export interface DataProvider {
   profile(username: string): Promise<ProfileData>;
-  calendar?(username: string): Promise<CalendarData>;
+  calendar?(username: string,year?:number): Promise<CalendarData>;
+  overview?(username:string): Promise<OverviewData>;
 }
 export type ParameterValue = string|number|boolean;
 export type ParameterSpec =
