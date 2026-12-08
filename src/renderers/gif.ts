@@ -10,11 +10,30 @@ class Bytes {
 }
 type RGB=[number,number,number];
 function rgb(c:number):RGB{return [c&255,(c>>>8)&255,(c>>>16)&255];}
-function paletteFor(frames:readonly Uint32Array[]):RGB[]{
-  const counts=new Map<number,number>();
-  for(const frame of frames)for(const c of frame)counts.set(c,(counts.get(c)??0)+1);
+const MAX_COLORS=32768;
+function quantize(c:number):number{
+  const channel=(shift:number)=>Math.round(((c>>>shift)&255)*31/255);
+  return (channel(0)|(channel(8)<<5)|(channel(16)<<10))>>>0;
+}
+function expanded(c:number):number{
+  const channel=(shift:number)=>Math.round(((c>>>shift)&31)*255/31);
+  return (0xff000000|channel(0)|(channel(5)<<8)|(channel(10)<<16))>>>0;
+}
+function paletteFor(frames:readonly Uint32Array[]):{palette:RGB[];quantized:boolean}{
+  let counts=new Map<number,number>(),quantized=false;
+  for(const frame of frames)for(const pixel of frame){
+    if((pixel>>>24)!==255)throw new Error('GIF frames must be composited onto an opaque background');
+    let c=quantized?quantize(pixel):pixel;
+    counts.set(c,(counts.get(c)??0)+1);
+    if(!quantized&&counts.size>MAX_COLORS){
+      const bins=new Map<number,number>();
+      for(const [color,n] of counts){const key=quantize(color);bins.set(key,(bins.get(key)??0)+n);}
+      counts=bins;quantized=true;
+    }
+  }
+  const color=(key:number)=>rgb(quantized?expanded(key):key);
   const dominant=[...counts].reduce((a,b)=>a[1]>=b[1]?a:b);
-  const items=[...counts].filter(([c])=>c!==dominant[0]).map(([c,n])=>({rgb:rgb(c),n}));
+  const items=[...counts].filter(([c])=>c!==dominant[0]).map(([c,n])=>({rgb:color(c),n}));
   const boxes=items.length?[items]:[];
   while(boxes.length<255){
     let best=-1,axis=0,score=-1;
@@ -37,29 +56,32 @@ function paletteFor(frames:readonly Uint32Array[]):RGB[]{
     return [0,1,2].map(k=>Math.round(box.reduce((n,e)=>n+e.rgb[k]*e.n,0)/total)) as RGB;
   });
   // Keep the most important flat background exact.
-  p.unshift(rgb(dominant[0]));
-  while(p.length<256)p.push([0,0,0]);return p;
+  p.unshift(color(dominant[0]));
+  while(p.length<256)p.push([0,0,0]);return {palette:p,quantized};
 }
-export function encodeGif(frames:Iterable<Uint32Array>,width:number,height:number,delay=12):Uint8Array{
-  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>65535||height>65535||width*height>262144||!Number.isInteger(delay)||delay<1||delay>65535)throw new Error('Invalid GIF dimensions or delay');
+export function encodeGif(frames:Iterable<Uint32Array>,width:number,height:number,delay:number|readonly number[]=12):Uint8Array{
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>65535||height>65535||width*height>262144)throw new Error('Invalid GIF dimensions or delay');
   const rasters:Uint32Array[]=[];
   for(const frame of frames){
     if(frame.length!==width*height)throw new Error('Invalid raster');
-    if(rasters.length>=120||(rasters.length+1)*width*height>12000000)throw new Error('GIF frame budget exceeded');
+    if(rasters.length>=120||(rasters.length+1)*width*height>8000000)throw new Error('GIF frame budget exceeded');
     rasters.push(frame.slice());
   }
   if(!rasters.length)throw new Error('No frames');
-  const palette=paletteFor(rasters),out=new Bytes(),memo=new Map<number,number>();
+  const delays=typeof delay==='number'?Array<number>(rasters.length).fill(delay):[...delay];
+  if(delays.length!==rasters.length||delays.some(d=>!Number.isInteger(d)||d<1||d>65535))throw new Error('Invalid GIF frame delay');
+  const {palette,quantized}=paletteFor(rasters),out=new Bytes(),memo=new Map<number,number>();
   out.text('GIF89a');out.word(width);out.word(height);out.byte(0xf7,0,0);
   for(const p of palette)out.byte(...p);
   out.byte(0x21,0xff,11);out.text('NETSCAPE2.0');out.byte(3,1,0,0,0);
   function index(c:number):number{
-    const hit=memo.get(c);if(hit!==undefined)return hit;
-    const [r,g,b]=rgb(c);let best=0,dist=Infinity;
+    const key=quantized?quantize(c):c;
+    const hit=memo.get(key);if(hit!==undefined)return hit;
+    const [r,g,b]=rgb(quantized?expanded(key):c);let best=0,dist=Infinity;
     for(let i=0;i<256;i++){const p=palette[i],d=(r-p[0])**2+(g-p[1])**2+(b-p[2])**2;if(d<dist){best=i;dist=d;if(!d)break;}}
-    memo.set(c,best);return best;
+    memo.set(key,best);return best;
   }
-  function frame(pixels:Uint32Array){
+  function frame(pixels:Uint32Array,delay:number){
     if(pixels.length!==width*height)throw new Error('Invalid raster');
     out.byte(0x21,0xf9,4,0);out.word(delay);out.byte(0,0);
     out.byte(0x2c);out.word(0);out.word(0);out.word(width);out.word(height);out.byte(0,8);
@@ -78,6 +100,6 @@ export function encodeGif(frames:Iterable<Uint32Array>,width:number,height:numbe
     const data=codes.finish();
     for(let i=0;i<data.length;i+=255){const block=data.subarray(i,i+255);out.byte(block.length,...block);}out.byte(0);
   }
-  for(const raster of rasters)frame(raster);
+  for(let i=0;i<rasters.length;i++)frame(rasters[i],delays[i]);
   out.byte(0x3b);return out.finish();
 }

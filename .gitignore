@@ -8,3 +8,5 @@ node_modules/
 public/generated/
 output/
 .DS_Store
+public/.generated-*/
+public/.backup-*/

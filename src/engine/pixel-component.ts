@@ -4,6 +4,7 @@ import type { PixelScene,PixelSceneFactory } from './scene.ts';
 import { pixelSvg } from '../renderers/svg.ts';
 import { encodePng } from '../renderers/png.ts';
 import { encodeGif } from '../renderers/gif.ts';
+import { compositeOpaque } from '../renderers/pixels.ts';
 export interface PixelComponentDefinition {
   id:string;
   title:string;
@@ -19,7 +20,7 @@ export interface PixelComponentDefinition {
 }
 /** Convenience adapter for original, profile-independent 360 × 280 scenes. */
 export function pixelComponent(id:string,title:string,description:string,create:PixelSceneFactory,initialTime=1.5):Component{
-  return definePixelComponent({id,title,description,create:c=>create(c.options.seed),dimensions:{width:360,height:280},initialTime,revision:2});
+  return definePixelComponent({id,title,description,create:c=>create(c.options.seed),dimensions:{width:360,height:280},initialTime,revision:3});
 }
 /** General adapter for arbitrary dimensions, async/profile-driven scenes and scene-specific parameters. */
 export function definePixelComponent(def:PixelComponentDefinition):Component{
@@ -45,12 +46,14 @@ export function definePixelComponent(def:PixelComponentDefinition):Component{
           if(mask&&mask.length!==p.length)throw new Error('Invalid scene background mask');
           for(let i=0;i<p.length;i++)if(p[i]===0xffffffff&&(!mask||mask[i]))p[i]=0xff17110d;
         }
+        const background=dark?0xff17110d:0xffffffff;
+        for(let i=0;i<p.length;i++)if(p[i]>>>24!==255)p[i]=compositeOpaque(p[i],background);
         return p;
       }
       if(options.format==='gif'){
-        const delay=Math.round(100/fps);
-        function* frames(){for(let i=0;i<options.frames;i++){yield raster();if(i+1<options.frames)scene.advance(delay/100);}}
-        return {contentType:'image/gif',body:encodeGif(frames(),width,height,delay)};
+        const delays=Array.from({length:options.frames},(_,i)=>Math.round((i+1)*100/fps)-Math.round(i*100/fps));
+        function* frames(){for(let i=0;i<options.frames;i++){yield raster();if(i+1<options.frames)scene.advance(1/fps);}}
+        return {contentType:'image/gif',body:encodeGif(frames(),width,height,delays)};
       }
       const p=raster();
       if(options.format==='svg')return {contentType:'image/svg+xml',body:pixelSvg(p,width,height,title,dark)};

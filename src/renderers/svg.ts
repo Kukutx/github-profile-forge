@@ -17,12 +17,12 @@ export function pixelSvg(pixels: Uint32Array, width: number, height: number, tit
     for(let x=0;x<width;) {
       const c=pixels[y*width+x]; let end=x+1;
       while(end<width && pixels[y*width+end]===c) end++;
-      if(c!==(dark?0xff17110d:0xffffffff)) {
+      if((c>>>24)!==0&&c!==(dark?0xff17110d:0xffffffff)) {
         const list=paths.get(c)??[]; list.push('M'+x+' '+y+'h'+(end-x)+'v1h-'+(end-x)+'z'); paths.set(c,list);
       }
       x=end;
     }
   }
   const hex=(c:number)=>'#'+[c&255,(c>>>8)&255,(c>>>16)&255].map(n=>n.toString(16).padStart(2,'0')).join('');
-  return svg(width,height,title,'<rect width="100%" height="100%" fill="'+(dark?'#0d1117':'#fff')+'"/><g shape-rendering="crispEdges">'+[...paths].map(([c,p])=>'<path fill="'+hex(c)+'" d="'+p.join('')+'"/>').join('')+'</g>');
+  return svg(width,height,title,'<rect width="100%" height="100%" fill="'+(dark?'#0d1117':'#fff')+'"/><g shape-rendering="crispEdges">'+[...paths].map(([c,p])=>'<path fill="'+hex(c)+'"'+((c>>>24)<255?' fill-opacity="'+((c>>>24)/255).toFixed(6)+'"':'')+' d="'+p.join('')+'"/>').join('')+'</g>');
 }

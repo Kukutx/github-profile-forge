@@ -84,3 +84,28 @@ test('Balote light default raster is pixel-identical to the v0.1.0 built preview
   for(let i=0;i<p.length;i++)rgba.writeUInt32LE(p[i],i*4);
   assert.equal(createHash('sha256').update(rgba).digest('hex'),'18c156bf9b04840dd0ea6602fae2b3afdc2a08aae226cbf5afca895cc1c0d265');
 });
+
+test('fixed simulation time is invariant to sampling frequency and fractional chunking',()=>{
+  for(const factory of [createBalote,createLaundry]){
+    const a=factory(42),b=factory(42);
+    a.advance(4.5);
+    for(let i=0;i<36;i++){b.advance(.125);if(i%3===0)b.render();}
+    assert.deepEqual(a.render(),b.render());
+    const prior=b.render();b.advance(0);assert.deepEqual(prior,b.render());
+  }
+});
+test('GIF supports cumulative timing, bounded high-color histograms, and explicit opacity',()=>{
+  const noisy=Uint32Array.from({length:65536},(_,i)=>(0xff000000|((i*2654435761)>>>8))>>>0);
+  const bytes=encodeGif([noisy,noisy],256,256,[12,13]);
+  assert.equal(decodeGif(bytes).frames.length,2);
+  assert.throws(()=>encodeGif([Uint32Array.of(0x00112233)],1,1),/opaque background/);
+  assert.throws(()=>encodeGif([Uint32Array.of(0xffffffff)],1,1,[1,2]),/frame delay/);
+});
+test('raster adapter composites partial alpha consistently and SVG preserves direct alpha',async()=>{
+  const {compositeOpaque}=await import('../src/renderers/pixels.ts');
+  assert.equal(compositeOpaque(0x800000ff,0xffffffff),0xff7f7fff);
+  assert.equal(compositeOpaque(0,0xff17110d),0xff17110d);
+  const svg=pixelSvg(Uint32Array.of(0x800000ff,0),2,1,'alpha');
+  assert.match(svg,/fill-opacity="0\.501961"/);
+  assert.doesNotMatch(svg,/<path fill="#000000"/);
+});

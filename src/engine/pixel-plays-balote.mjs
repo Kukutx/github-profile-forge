@@ -1,9 +1,10 @@
 // Pixel Plays software rasterizer, Copyright (c) 2026 Amir Mushich (MIT).
 // Adapted for headless independent instances; see LICENSES/Pixel-Plays.txt.
 import { createPixelEngine } from './pixel-plays-engine.mjs';
-import { seededMath, advanceFixed } from './simulation.mjs';
+import { seededMath, createFixedStepper } from './simulation.mjs';
 export function createBalote(seed = 1) {
   const Math = seededMath(seed);
+  const advanceFixed = createFixedStepper();
   const { W,H,S,SIN,COS,R2,pix,zb,bakedPix,bakedZ,ground,shadowMask,groundZ,GRASS,WIND_FPS,STILL,KIND_GRASS,kinds,staticShadow,rgb,rampOf,bayerAt,tint,clamp,lerp,ease,hash,noise,project,unproject,sphere,capsule,box,castShadow,applyShadows,shadeEdges,growGrass,drawTufts,drawLeaves,bakeOcclusion,plot,growTree,figure,dynamicAdd,pendingShadows,flushShadows,drawDots,drawArrow } = createPixelEngine({ originY: 22, shadowX: 1.3, shadowY: -.12 });
 const pristinePix = new Uint32Array(W * H);
 const trackMark = new Uint8Array(W * H);

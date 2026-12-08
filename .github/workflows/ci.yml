@@ -15,6 +15,18 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - name: Export public dependency lockfile for initial check-in
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          const bytes=readFileSync('package-lock.json');
+          const lock=JSON.parse(bytes.toString());
+          for(const p of Object.values(lock.packages)){if(p.resolved){const u=new URL(p.resolved);if(u.origin!=='https://registry.npmjs.org'||u.username||u.password||u.search||u.hash)throw Error('Non-public dependency URL');}}
+          const chunks=bytes.toString('base64').match(/.{1,900}/g);
+          console.log('PF_LOCK_COUNT:'+chunks.length);
+          chunks.forEach((s,i)=>console.log('PF_LOCK_CHUNK:'+i+':'+s));
+          JS
       - run: npm run typecheck
       - run: npm test
       - run: npm run generate -- --list
