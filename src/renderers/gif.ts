@@ -1,4 +1,4 @@
-// GIF89a with a global 256-color palette derived from the first raster.
+// GIF89a with a global 256-color palette derived from all bounded frames.
 // Uses legal clear codes at bounded intervals; no native dependencies.
 class Bytes {
   private data=new Uint8Array(1024);
@@ -10,9 +10,9 @@ class Bytes {
 }
 type RGB=[number,number,number];
 function rgb(c:number):RGB{return [c&255,(c>>>8)&255,(c>>>16)&255];}
-function paletteFor(frame:Uint32Array):RGB[]{
+function paletteFor(frames:readonly Uint32Array[]):RGB[]{
   const counts=new Map<number,number>();
-  for(const c of frame)counts.set(c,(counts.get(c)??0)+1);
+  for(const frame of frames)for(const c of frame)counts.set(c,(counts.get(c)??0)+1);
   const dominant=[...counts].reduce((a,b)=>a[1]>=b[1]?a:b);
   const items=[...counts].filter(([c])=>c!==dominant[0]).map(([c,n])=>({rgb:rgb(c),n}));
   const boxes=items.length?[items]:[];
@@ -42,10 +42,14 @@ function paletteFor(frame:Uint32Array):RGB[]{
 }
 export function encodeGif(frames:Iterable<Uint32Array>,width:number,height:number,delay=12):Uint8Array{
   if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>65535||height>65535||width*height>262144||!Number.isInteger(delay)||delay<1||delay>65535)throw new Error('Invalid GIF dimensions or delay');
-  const iter=frames[Symbol.iterator](),first=iter.next();
-  if(first.done)throw new Error('No frames');
-  if(first.value.length!==width*height)throw new Error('Invalid raster');
-  const palette=paletteFor(first.value),out=new Bytes(),memo=new Map<number,number>();
+  const rasters:Uint32Array[]=[];
+  for(const frame of frames){
+    if(frame.length!==width*height)throw new Error('Invalid raster');
+    if(rasters.length>=120||(rasters.length+1)*width*height>12000000)throw new Error('GIF frame budget exceeded');
+    rasters.push(frame.slice());
+  }
+  if(!rasters.length)throw new Error('No frames');
+  const palette=paletteFor(rasters),out=new Bytes(),memo=new Map<number,number>();
   out.text('GIF89a');out.word(width);out.word(height);out.byte(0xf7,0,0);
   for(const p of palette)out.byte(...p);
   out.byte(0x21,0xff,11);out.text('NETSCAPE2.0');out.byte(3,1,0,0,0);
@@ -74,6 +78,6 @@ export function encodeGif(frames:Iterable<Uint32Array>,width:number,height:numbe
     const data=codes.finish();
     for(let i=0;i<data.length;i+=255){const block=data.subarray(i,i+255);out.byte(block.length,...block);}out.byte(0);
   }
-  frame(first.value);let count=1;for(let n=iter.next();!n.done;n=iter.next()){if(++count>120)throw new Error('GIF frame budget exceeded');frame(n.value);}
+  for(const raster of rasters)frame(raster);
   out.byte(0x3b);return out.finish();
 }

@@ -13,7 +13,7 @@ function chunk(type:string,data:Uint8Array):Uint8Array {
   return concat([u32(data.length),payload,u32(crc32(payload))]);
 }
 export async function encodePng(pixels:Uint32Array,width:number,height:number):Promise<Uint8Array>{
-  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||pixels.length!==width*height)throw new Error('Invalid raster');
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width*height>262144||pixels.length!==width*height)throw new Error('Invalid raster');
   const raw=new Uint8Array(height*(width*4+1));
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
     const c=pixels[y*width+x],i=y*(width*4+1)+1+x*4;

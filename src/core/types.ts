@@ -43,7 +43,8 @@ export interface Component {
   readonly previewFormat?:Format;
   readonly requiresProfile: boolean;
   readonly parameters?:Readonly<Record<string,ParameterSpec>>;
-  readonly execution?:'dynamic'|'pre-rendered';
+  readonly execution?:'dynamic'|'pre-rendered'|'compute';
+  readonly dataNeeds?:readonly ('calendar'|'overview')[];
   readonly dimensions?:{width:number;height:number};
   readonly revision?:number;
   render(context: RenderContext): Promise<RenderResult> | RenderResult;

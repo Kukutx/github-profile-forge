@@ -11,12 +11,13 @@ export function card(width: number, height: number, title: string, name: ThemeNa
   return svg(width,height,title,'<rect x=".5" y=".5" width="'+(width-1)+'" height="'+(height-1)+'" rx="8" fill="'+t.bg+'" stroke="'+t.border+'"/><g font-family="system-ui, -apple-system, sans-serif" fill="'+t.fg+'">'+content+'</g>');
 }
 export function pixelSvg(pixels: Uint32Array, width: number, height: number, title: string, dark = false): string {
+  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width*height>262144||pixels.length!==width*height)throw new Error('Invalid raster');
   const paths = new Map<number, string[]>();
   for (let y=0;y<height;y++) {
     for(let x=0;x<width;) {
       const c=pixels[y*width+x]; let end=x+1;
       while(end<width && pixels[y*width+end]===c) end++;
-      if(c!==0xffffffff) {
+      if(c!==(dark?0xff17110d:0xffffffff)) {
         const list=paths.get(c)??[]; list.push('M'+x+' '+y+'h'+(end-x)+'v1h-'+(end-x)+'z'); paths.set(c,list);
       }
       x=end;

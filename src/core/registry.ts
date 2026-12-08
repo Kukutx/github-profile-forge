@@ -1,7 +1,7 @@
-import { InputError,componentOptions } from './options.ts';
+import { InputError,componentOptions,canonicalParams } from './options.ts';
 import { formats } from './types.ts';
 import type { Component, RenderContext, RenderResult } from './types.ts';
-const reserved=new Set(['username','theme','format','__proto__','constructor','prototype']);
+const reserved=new Set(['username','theme','format','__proto__','constructor','prototype','out','help']);
 export class Registry {
   private readonly items = new Map<string, Component>();
   register(component: Component): this {
@@ -16,7 +16,9 @@ export class Registry {
       if(spec.type==='boolean'&&typeof spec.default!=='boolean')throw new Error('Invalid boolean schema: '+key);
       if(spec.type==='string'&&(spec.default.length>spec.maxLength||(spec.pattern&&!new RegExp(spec.pattern,'u').test(spec.default))))throw new Error('Invalid string schema: '+key);
     }
-    this.items.set(component.id,component);
+    if(component.dataNeeds?.length&&!component.requiresProfile)throw new Error('Data dependencies require a profile');
+    const parameters=Object.freeze(Object.fromEntries(Object.entries(component.parameters??{}).map(([k,s])=>[k,Object.freeze(s.type==='enum'?{...s,values:Object.freeze([...s.values])}:{...s})])));
+    this.items.set(component.id,Object.freeze({...component,formats:Object.freeze([...component.formats]),parameters,dataNeeds:component.dataNeeds?Object.freeze([...component.dataNeeds]):undefined,dimensions:component.dimensions?Object.freeze({...component.dimensions}):undefined}));
     return this;
   }
   get(id: string): Component | undefined { return this.items.get(id); }
@@ -28,9 +30,11 @@ export class Registry {
     if(!component.formats.includes(context.options.format))throw new InputError('Unsupported output format');
     if(component.requiresProfile&&!context.options.username)throw new InputError('username is required');
     if(component.requiresProfile&&!context.provider)throw new Error('GitHub data provider is not configured');
-    const result=await component.render(context);
+    const options=componentOptions(component,canonicalParams(component,context.options));
+    const result=await component.render({...context,options});
     const expected=context.options.format==='svg'?'image/svg+xml':'image/'+context.options.format;
-    if(result.contentType!==expected||typeof result.body!==(context.options.format==='svg'?'string':'object'))throw new Error('Component returned an invalid output');
+    if(result.contentType!==expected||(context.options.format==='svg'?typeof result.body!=='string':!(result.body instanceof Uint8Array)))throw new Error('Component returned an invalid output');
+    if((typeof result.body==='string'?new TextEncoder().encode(result.body).length:result.body.byteLength)>16*1024*1024)throw new Error('Component output exceeds 16 MiB');
     return result;
   }
 }

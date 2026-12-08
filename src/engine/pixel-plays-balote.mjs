@@ -383,5 +383,6 @@ function draw() {
       });
     },
     render() { draw(); return pix.slice(); },
+    backgroundMask() { return Uint8Array.from(zb,(depth,i)=>depth < -1e8 && pix[i] === 0xffffffff ? 1 : 0); },
   };
 }

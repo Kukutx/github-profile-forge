@@ -53,7 +53,7 @@ export function componentOptions(component:Component,params:URLSearchParams):Ren
 export function canonicalParams(component:Component,options:RenderOptions):URLSearchParams{
   const out=new URLSearchParams({theme:options.theme,format:options.format});
   if(component.requiresProfile&&options.username)out.set('username',options.username.toLowerCase());
-  for(const [name,spec] of Object.entries(component.parameters??{}).sort(([a],[b])=>a.localeCompare(b)))out.set(name,String(options.params?.[name]??spec.default));
+  for(const [name,spec] of Object.entries(component.parameters??{}).sort(([a],[b])=>a.localeCompare(b)))out.set(name,String(options.params?.[name]??(name==='seed'?options.seed:name==='frames'?options.frames:spec.default)));
   return out;
 }
 export function assetPath(component:Component,options:RenderOptions):string|undefined{
