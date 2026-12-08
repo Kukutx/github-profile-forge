@@ -8,6 +8,6 @@ export const registry = new Registry().register(balote).register(laundry).regist
 export { Registry } from './core/registry.ts';
 export { optionsFrom,componentOptions,canonicalParams,assetPath,InputError } from './core/options.ts';
 export { githubProvider,cachedProvider } from './providers/github.ts';
-export { pixelComponent } from './engine/pixel-component.ts';
+export { pixelComponent,definePixelComponent } from './engine/pixel-component.ts';
 export type * from './core/types.ts';
 export type * from './engine/scene.ts';

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Registry,registry,componentOptions,canonicalParams,assetPath } from '../src/index.ts';
+import { Registry,registry,componentOptions,canonicalParams,assetPath,definePixelComponent } from '../src/index.ts';
 import { handle,resolveImage } from '../src/api/handler.ts';
 import worker from '../src/api/worker.ts';
 import type { Component,DataProvider,CalendarData } from '../src/core/types.ts';
@@ -59,4 +59,21 @@ test('Worker serves new pre-rendered components and rate limits uncached dynamic
   assert.equal(res.status,200);assert.equal(res.headers.get('content-type'),'image/gif');
   assert.equal((await worker.fetch(req('/api/stats?username=test'),env,ctx)).status,429);
   assert.equal((await worker.fetch(req('/api/laundry?seed=2'),env,ctx)).status,422);
+});
+test('general pixel factory supports profile-driven async scenes and dimensions',async()=>{
+  const component=definePixelComponent({id:'data-scene',title:'Data scene',description:'Test',requiresProfile:true,dataNeeds:['calendar'],dimensions:{width:2,height:1},parameters:{shade:{type:'integer',label:'Shade',default:1,min:1,max:4}},async create(c){
+    const p=await c.provider!.calendar!(c.options.username!);
+    return {width:2,height:1,advance(){},render(){return Uint32Array.of(0xffffffff,0xff000000|p.total|Number(c.options.params?.shade));}};
+  }});
+  const r=new Registry().register(component);
+  assert.equal((await handle(req('/api/data-scene?username=test'),{registry:r,provider})).status,422);
+  const local=await handle(req('/api/data-scene?username=test&shade=3&format=png'),{registry:r,provider,allowPixelRender:true});
+  assert.equal(local.status,200);assert.equal(local.headers.get('content-type'),'image/png');
+});
+test('historical streak does not grant yesterday grace and typing fits non-Latin glyphs',async()=>{
+  const {streaks}=await import('../src/core/statistics.ts');
+  assert.equal(streaks([{date:'2025-12-30',count:1},{date:'2025-12-31',count:0}],'2025-12-31',false).current,0);
+  assert.equal(streaks([{date:'2025-12-30',count:1},{date:'2025-12-31',count:0}],'2025-12-31',true).current,1);
+  const image=await handle(req('/api/typing?text='+encodeURIComponent('你好 GitHub')));
+  assert.equal(image.status,200);assert.match(await image.text(),/textLength="\d+"/);
 });

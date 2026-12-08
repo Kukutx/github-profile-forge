@@ -42,7 +42,7 @@ Test every supported format, parameter bounds, XML escaping, dependency errors, 
 
 ## Pixel scenes
 
-Implement the `PixelScene` interface: width, height, advance(seconds), and render() returning a fresh Uint32Array of little-endian RGBA words. Optional backgroundMask() identifies white unpainted background pixels after render. Use `pixelComponent(id, title, description, factory)` to inherit image formats, theme, seed, frame count, FPS, start time, and pre-render policy. Balote and Laundry demonstrate reusing the original isolated rasterizer. Any new adaptation must preserve the applicable license and credits.
+Implement the `PixelScene` interface: width, height, advance(seconds), and render() returning a fresh Uint32Array of little-endian RGBA words. Optional backgroundMask() identifies white unpainted background pixels after render. Use `pixelComponent(id, title, description, factory)` to inherit image formats, theme, seed, frame count, FPS, start time, and pre-render policy. For an asynchronous profile-driven scene or non-default dimensions, use definePixelComponent({ id, title, description, dimensions, requiresProfile, dataNeeds, create(context) }). Profile-dependent scenes default to compute-only execution; no API changes are needed. Component-specific parameters may be merged into the adapter schema. Balote and Laundry demonstrate reusing the original isolated rasterizer. Any new adaptation must preserve the applicable license and credits.
 
 ## Parameter schema
 

@@ -17,11 +17,12 @@
     "build": "npm run typecheck && npm run build:assets",
     "worker:dev": "npm run build:assets && wrangler dev",
     "deploy": "npm run build && wrangler deploy",
-    "worker:check": "wrangler deploy --dry-run --outdir .wrangler/dry-run"
+    "worker:check": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "check:github": "node --experimental-strip-types scripts/check-github.ts"
   },
   "devDependencies": {
     "@types/node": "22.15.3",
     "typescript": "5.8.3",
-    "wrangler": "^4.36.0"
+    "wrangler": "4.172.0"
   }
 }

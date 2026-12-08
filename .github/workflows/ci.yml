@@ -17,6 +17,8 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test
+      - run: npm run generate -- --list
+      - run: npm run generate -- typing --text 'CI preview' --motion false --out output/ci.svg
       - run: npm run build:assets
       - run: npm run worker:check
       - run: bash scripts/smoke-worker.sh
@@ -25,3 +27,19 @@ jobs:
           name: profile-forge-preview-assets
           path: public/generated/
           if-no-files-found: error
+  live-github:
+    name: Live GitHub API (restricted installation token)
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm run check:github -- Kukutx
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

@@ -45,7 +45,7 @@ export function asError(error:unknown):Response{
   return imageError(message,status,error instanceof GitHubError?error.retryAfter:undefined);
 }
 function imageHeaders(contentType:string,ttl:number):Headers{
-  return new Headers({'Content-Type':contentType,'Cache-Control':'public, max-age='+ttl+', s-maxage='+ttl,'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; sandbox"});
+  return new Headers({'Content-Type':contentType,'Cache-Control':ttl===0?'no-store':'public, max-age='+ttl+', s-maxage='+ttl,'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; sandbox"});
 }
 export async function renderImage(resolved:ImageRequest,runtime:Runtime):Promise<Response>{
   const {component,options,asset,key}=resolved,contentType=options.format==='svg'?'image/svg+xml':'image/'+options.format;
@@ -58,7 +58,7 @@ export async function renderImage(resolved:ImageRequest,runtime:Runtime):Promise
       return new Response(response.body,{headers});
     }
     const result=await (runtime.registry??defaultRegistry).render(component.id,{options,provider:runtime.provider});
-    const headers=imageHeaders(result.contentType,component.requiresProfile?900:3600);
+    const headers=imageHeaders(result.contentType,component.cacheMaxAgeSeconds??(component.requiresProfile?900:3600));
     const bytes=typeof result.body==='string'?new TextEncoder().encode(result.body):result.body;
     const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
     headers.set('etag','"'+[...digest].map(n=>n.toString(16).padStart(2,'0')).join('')+'"');
@@ -67,7 +67,7 @@ export async function renderImage(resolved:ImageRequest,runtime:Runtime):Promise
 }
 export function conditionalResponse(request:Request,response:Response):Response{
   const etag=response.headers.get('etag'),condition=request.headers.get('if-none-match');
-  if(response.ok&&etag&&condition&&(condition.trim()==='*'||condition.split(',').some(tag=>tag.trim().replace(/^W\//,'')===etag.replace(/^W\//,''))))return new Response(null,{status:304,headers:response.headers});
+  if(response.ok&&condition&&(condition.trim()==='*'||(etag&&condition.split(',').some(tag=>tag.trim().replace(/^W\//,'')===etag.replace(/^W\//,'')))))return new Response(null,{status:304,headers:response.headers});
   return request.method==='HEAD'?new Response(null,{status:response.status,headers:response.headers}):response;
 }
 export async function handle(request:Request,runtime:Runtime={}):Promise<Response>{

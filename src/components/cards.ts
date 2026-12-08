@@ -18,7 +18,7 @@ export const stats:Component={id:'stats',title:'GitHub statistics',description:'
     return svgResult(card(420,212,p.login+' GitHub statistics',c.options.theme,text(20,32,p.login+' · GitHub statistics',17,'font-weight="600"')+metrics.map(([label,n],i)=>text(20,66+36*i,label,13,'fill="'+t.muted+'"')+text(400,66+36*i,num(n),19,'text-anchor="end" font-weight="600"')).join('')));
   }};
 export const streak=calendarCard('streak','Contribution streak','Current and longest streak within the selected calendar.',(p,c)=>{
-  const t=theme(c.options.theme),s=streaks(p.days,periodEnd(p)),historical=p.year!==undefined&&p.year<new Date().getUTCFullYear();
+  const t=theme(c.options.theme),historical=p.year!==undefined&&p.year<new Date().getUTCFullYear(),s=streaks(p.days,periodEnd(p),!historical);
   const values=[['Contributions',p.total],[historical?'End-of-year streak':'Current streak',s.current],['Longest streak',s.longest]] as const;
   return card(510,140,p.login+' contribution streak',c.options.theme,text(18,25,p.login+' · Contribution streak · '+periodLabel(p),14,'fill="'+t.muted+'"')+values.map(([label,n],i)=>{
     const x=85+170*i;return (i?'<path d="M'+(x-85)+' 41v75" stroke="'+t.border+'"/>':'')+text(x,77,num(n),27,'text-anchor="middle" font-weight="700" fill="'+(i===1?t.accent:t.fg)+'"')+text(x,104,label,12,'text-anchor="middle"');

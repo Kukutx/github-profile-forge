@@ -37,7 +37,7 @@ export interface Component {
   readonly id: string;
   readonly title: string;
   readonly description?:string;
-  readonly category?:'pixel'|'data'|'decoration';
+  readonly category?:string;
   readonly formats: readonly Format[];
   readonly defaultFormat?:Format;
   readonly previewFormat?:Format;
@@ -47,5 +47,7 @@ export interface Component {
   readonly dataNeeds?:readonly ('calendar'|'overview')[];
   readonly dimensions?:{width:number;height:number};
   readonly revision?:number;
+  readonly cacheMaxAgeSeconds?:number;
+  readonly edgeCache?:boolean;
   render(context: RenderContext): Promise<RenderResult> | RenderResult;
 }

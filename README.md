@@ -59,7 +59,7 @@ npm run deploy
 
 The build generates all declared pre-rendered assets (currently 12 images: two scenes × two themes × three formats). By default the Worker serves these without running expensive rasterization. Custom scene parameters are available locally and in CLI; a Worker can explicitly opt in with `ALLOW_PIXEL_RENDER=1` after measuring its plan's CPU and memory budget. The project does not assume a paid plan.
 
-Dynamic profile requests are cached using normalized, validated parameters. Uncached profile or expensive render requests use Cloudflare's Rate Limiting binding. Its default budget is 30 cache misses/minute per Cloudflare location, approximate rather than a global hard quota. Set `PROFILE_ALLOWLIST` to comma-separated usernames (for example `Kukutx`) to operate a personal deployment; empty means public profile rendering. Change the rate-limiter namespace if it collides with an existing namespace in your Cloudflare account. Keep the token restricted even when using an allowlist.
+Dynamic profile requests are cached using normalized, validated parameters. All uncached dynamic render requests use Cloudflare's Rate Limiting binding. Arbitrary typing banners bypass the Worker edge cache to avoid high-cardinality cache pollution. Its default budget is 30 cache misses/minute per Cloudflare location, approximate rather than a global hard quota. Set `PROFILE_ALLOWLIST` to comma-separated usernames (for example `Kukutx`) to operate a personal deployment; empty means public profile rendering. Change the rate-limiter namespace if it collides with an existing namespace in your Cloudflare account. Keep the token restricted even when using an allowlist.
 
 ```sh
 npm run worker:dev
@@ -67,7 +67,7 @@ npm run worker:check
 bash scripts/smoke-worker.sh
 ```
 
-The final command assumes assets have already been built. It starts a local Worker and verifies real HTTP responses. The dry run and local tests are not evidence of production deployment.
+The final command assumes assets have already been built. It starts a local Worker and verifies real HTTP responses. The dry run and local tests are not evidence of production deployment. To validate a real GitHub token, run `GITHUB_TOKEN=your_public_data_token npm run check:github -- Kukutx`. CI also attempts the live check with its restricted installation token; that job is non-blocking because installation-token permissions can differ from a deployed public-data token.
 
 ## README integration
 
@@ -103,7 +103,7 @@ All components support `theme=light|dark` and their declared `format`. Profile c
 | languages | `limit=3..10` |
 | typing | `text` (80 characters), `duration=2..12`, `motion=true|false` |
 
-GitHub repository totals and stars include public owned repositories including forks; primary language counts exclude forks and repositories without a primary language. Languages are repository counts, not source-code byte proportions. Calendar statistics cover the chosen period, not lifetime activity. The current streak allows a zero contribution count today if yesterday is part of an active streak. Historical end-of-year streaks are bounded by the selected year's calendar. Repository pagination is bounded at 2,000 repositories; incomplete data returns an error rather than a misleading partial total.
+GitHub repository totals and stars include public owned repositories including forks; primary language counts exclude forks and repositories without a primary language. Languages are repository counts, not source-code byte proportions. Calendar statistics cover the chosen period, not lifetime activity. The current streak allows a zero contribution count today if yesterday is part of an active streak. Historical end-of-year streaks are bounded by the selected year's calendar and require a positive December 31 count. Repository pagination is bounded at 2,000 repositories; incomplete data returns an error rather than a misleading partial total.
 
 Image routes return explicit HTTP status codes (400, 403, 404, 422, 429, 502, 503). Errors are non-cacheable. Dynamic images use ETags, and valid conditional requests can receive 304.
 
@@ -123,7 +123,7 @@ scripts/          Registry-driven pre-render and Worker smoke test
 tests/            Contract, provider, rendering, HTTP, security regressions
 ```
 
-Add a module implementing `Component` (or use `pixelComponent`), then register it once in `src/index.ts`. API routes, parameter validation, the manifest, gallery controls, CLI flags, and pre-rendered builds discover the declaration automatically. The base supports lightweight dynamic, pre-rendered, and opt-in compute-heavy execution. See [architecture](docs/architecture.md), [extension guide](docs/adding-components.md), and [audit notes](docs/audit-v0.2.md).
+Add a module implementing `Component` (or use `pixelComponent`), then register it once in `src/index.ts`. API routes, parameter validation, the manifest, gallery controls, CLI flags, and pre-rendered builds discover the declaration automatically. The base supports lightweight dynamic, pre-rendered, and opt-in compute-heavy execution. For new profile-driven or different-size pixel scenes, use `definePixelComponent` with an async context-aware scene factory. See [architecture](docs/architecture.md), [extension guide](docs/adding-components.md), and [audit notes](docs/audit-v0.2.md).
 
 ## Credits and license
 

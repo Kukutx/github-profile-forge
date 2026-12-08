@@ -9,7 +9,7 @@ This is a scoped code and regression review, not a proof that no defects remain.
 | Fixed global seed/frames parameters | Per-component typed schemas shared by CLI, API and gallery |
 | Unnormalized cache keys, arbitrary unknown parameters | Strict query validation, canonical defaults and release/revision keys |
 | Unbounded expensive runtime exposure | Pre-rendered defaults, opt-in compute, pixel/frame/output limits |
-| No enforced Worker limit | Rate-limiter binding for dynamic cache misses; optional profile allowlist |
+| No enforced Worker limit | Rate-limiter binding for all dynamic cache misses; optional profile allowlist |
 | All profile cards fetched repository pages | Independent calendar and overview data access and caches |
 | Locally estimated heatmap colors | Source contribution-level enum where supplied |
 | No calendar period choice | Rolling year or explicit supported historical year |
@@ -30,4 +30,4 @@ This is a scoped code and regression review, not a proof that no defects remain.
 - Annual statistics are not lifetime statistics. The language widget measures primary language by repository count, not bytes.
 - Repository pagination and renderer budgets intentionally reject oversized work; limits are documented.
 - Cloudflare rate limiting is approximate and per location, not a strict global token budget. Production multi-region abuse protection is not proven.
-- Package installation currently resolves dependencies through npm; a committed lockfile is still needed for exact transitive dependency reproducibility.
+- Direct dependency versions are pinned; a committed lockfile is still needed for exact transitive dependency reproducibility.

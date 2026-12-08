@@ -16,6 +16,8 @@ export class Registry {
       if(spec.type==='boolean'&&typeof spec.default!=='boolean')throw new Error('Invalid boolean schema: '+key);
       if(spec.type==='string'&&(spec.default.length>spec.maxLength||(spec.pattern&&!new RegExp(spec.pattern,'u').test(spec.default))))throw new Error('Invalid string schema: '+key);
     }
+    if(component.category&&!/^[a-z][a-z0-9-]{0,31}$/.test(component.category))throw new Error('Invalid component category');
+    if(component.cacheMaxAgeSeconds!==undefined&&(!Number.isSafeInteger(component.cacheMaxAgeSeconds)||component.cacheMaxAgeSeconds<0||component.cacheMaxAgeSeconds>86400))throw new Error('Invalid cache lifetime');
     if(component.dataNeeds?.length&&!component.requiresProfile)throw new Error('Data dependencies require a profile');
     const parameters=Object.freeze(Object.fromEntries(Object.entries(component.parameters??{}).map(([k,s])=>[k,Object.freeze(s.type==='enum'?{...s,values:Object.freeze([...s.values])}:{...s})])));
     this.items.set(component.id,Object.freeze({...component,formats:Object.freeze([...component.formats]),parameters,dataNeeds:component.dataNeeds?Object.freeze([...component.dataNeeds]):undefined,dimensions:component.dimensions?Object.freeze({...component.dimensions}):undefined}));

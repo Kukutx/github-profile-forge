@@ -1,16 +1,36 @@
-import type { Component } from '../core/types.ts';
+import type { Component,RenderContext,ParameterSpec } from '../core/types.ts';
 import { sceneParameters } from '../core/options.ts';
-import type { PixelSceneFactory } from './scene.ts';
+import type { PixelScene,PixelSceneFactory } from './scene.ts';
 import { pixelSvg } from '../renderers/svg.ts';
 import { encodePng } from '../renderers/png.ts';
 import { encodeGif } from '../renderers/gif.ts';
+export interface PixelComponentDefinition {
+  id:string;
+  title:string;
+  description:string;
+  create(context:RenderContext):PixelScene|Promise<PixelScene>;
+  dimensions?:{width:number;height:number};
+  initialTime?:number;
+  requiresProfile?:boolean;
+  dataNeeds?:Component['dataNeeds'];
+  execution?:Component['execution'];
+  parameters?:Readonly<Record<string,ParameterSpec>>;
+  revision?:number;
+}
+/** Convenience adapter for original, profile-independent 360 × 280 scenes. */
 export function pixelComponent(id:string,title:string,description:string,create:PixelSceneFactory,initialTime=1.5):Component{
-  return {id,title,description,category:'pixel',execution:'pre-rendered',formats:['png','gif','svg'],defaultFormat:'png',previewFormat:'gif',requiresProfile:false,parameters:sceneParameters,dimensions:{width:360,height:280},revision:2,
-    async render({options}){
-      const scene=create(options.seed),{width,height}=scene;
+  return definePixelComponent({id,title,description,create:c=>create(c.options.seed),dimensions:{width:360,height:280},initialTime,revision:2});
+}
+/** General adapter for arbitrary dimensions, async/profile-driven scenes and scene-specific parameters. */
+export function definePixelComponent(def:PixelComponentDefinition):Component{
+  const {id,title,description}=def,requiresProfile=def.requiresProfile??false;
+  return {id,title,description,category:'pixel',execution:def.execution??(requiresProfile?'compute':'pre-rendered'),formats:['png','gif','svg'],defaultFormat:'png',previewFormat:'gif',requiresProfile,dataNeeds:def.dataNeeds,parameters:{...def.parameters,...sceneParameters},dimensions:def.dimensions,revision:def.revision??1,
+    async render(context){
+      const {options}=context,scene=await def.create(context),{width,height}=scene;
       if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width*height>262144)throw new Error('Scene exceeds pixel budget');
+      if(def.dimensions&&(def.dimensions.width!==width||def.dimensions.height!==height))throw new Error('Scene dimensions do not match metadata');
       const start=Number(options.params?.start??0),fps=Number(options.params?.fps??8);
-      scene.advance(initialTime+start);
+      scene.advance((def.initialTime??1.5)+start);
       const dark=options.theme==='dark';
       function raster(){
         const p=scene.render();
