@@ -1,18 +1,22 @@
 # GitHub Profile Forge
 
-An extensible TypeScript component engine for GitHub profile READMEs. Pixel dioramas are rendered from the original Pixel Plays software rasterizer rather than approximated with vector shapes.
+An extensible TypeScript/Node.js engine for GitHub profile README images: authentic Pixel Plays dioramas, GitHub data cards, and animated decorations. The project can generate standalone image files or serve them through Cloudflare Workers.
 
 ## Components
 
-| ID | Formats | Description |
-| --- | --- | --- |
-| balote | GIF, PNG, SVG | Original Balote isometric court, characters, shadows and autonomous replay |
-| stats | SVG | Past-year contributions, public repositories, stars, followers |
-| streak | SVG | Current and longest streak within the past-year calendar |
-| heatmap | SVG | Past-year contribution calendar |
-| activity | SVG | Weekly contribution totals |
+| ID | Formats | Profile data | Description |
+| --- | --- | --- | --- |
+| balote | GIF, PNG, SVG | No | Original Balote isometric court and autonomous bocce replay |
+| laundry | GIF, PNG, SVG | No | Original Rooftop Laundry scene, clothes, wind, and weather |
+| stats | SVG | Calendar + overview | Contributions, public repositories, stars, followers |
+| streak | SVG | Calendar | Current/period-end and longest streak within the selected period |
+| heatmap | SVG | Calendar | Contribution calendar with GitHub's source activity levels |
+| activity | SVG | Calendar | Weekly contributions, including zero weeks |
+| languages | SVG | Overview | Primary language distribution by non-fork public repository count |
+| snake | SVG | Calendar | Animated serpentine traversal of the contribution calendar |
+| typing | SVG | No | Configurable animated text banner |
 
-Balote is an autonomous pixel animation, not an interactive game in README. It is not driven by GitHub activity. GIF uses a limited palette; PNG and SVG preserve the raster colors. The dark theme changes the background, not the original scene palette.
+Balote and Laundry are autonomous scene replays, not interactive games inside README; they do not depend on profile data. They share the original software rasterizer. The snake is an independently implemented continuous traversal, not the Platane snake algorithm. Animation may restart visibly at the loop boundary. GIF color quantization is lossy when the sequence contains more than 256 colors.
 
 ## Local development
 
@@ -25,28 +29,45 @@ npm test
 npm run dev
 ```
 
-Open http://127.0.0.1:8787 for the gallery and copyable Markdown. Pixel rendering does not require credentials. Data cards use a GitHub GraphQL token supplied through the environment:
+Open http://127.0.0.1:8787 for the metadata-driven gallery. Its controls, image formats and Markdown are generated from each component's declaration.
+
+```sh
+npm run generate -- --list
+npm run generate -- laundry --help
+npm run generate -- balote --format gif --out output/balote.gif
+npm run generate -- laundry --theme dark --format png --start 28 --out output/laundry.png
+npm run generate -- typing --text "Hello, GitHub!" --out output/hello.svg
+```
+
+GitHub data cards require a dedicated public-data token supplied as an environment variable (never in image URLs or committed files).
 
 ```sh
 GITHUB_TOKEN=your_public_data_token npm run dev
-npm run generate -- balote --format gif --out output/balote.gif
-npm run generate -- balote --format png --theme dark --out output/balote.png
-npm run generate -- stats --username Kukutx --out output/stats.svg
+GITHUB_TOKEN=your_public_data_token npm run generate -- heatmap --username Kukutx --year 2025 --out output/heatmap.svg
 ```
 
-Use a dedicated token without access to private repositories, not a privileged personal token. GitHub may expose anonymized private contribution counts when a user enables that profile setting. The service must not be configured with a token that can access private contribution details. The provider requests only public owned repositories; repository totals and stars exclude private repositories. Contribution metrics cover the API's default past-year calendar and are not lifetime metrics.
+Use a token without private repository access. The service rejects a classic token when the API reports the broad `repo` scope. Fine-grained token grants cannot be reliably determined from the response, so the operator must still restrict them. GitHub may expose anonymized private contribution counts when the user has enabled that public profile setting.
 
-## Cloudflare Workers
+## Deploy to Cloudflare Workers
 
 ```sh
 npx wrangler login
+# Optional: needed only for GitHub data components.
 npx wrangler secret put GITHUB_TOKEN
 npm run deploy
 ```
 
-The build generates six pre-rendered Balote assets (light/dark × GIF/PNG/SVG). The Worker serves these by default, rather than doing expensive rasterization on every request. Default pixel assets do not require a GitHub token. GraphQL cards are generated on demand, with an in-memory provider cache and Cloudflare Cache API. Use a Worker rate limit at the account/zone level before exposing a public token-backed service. Cache is best-effort and not a substitute for rate limiting.
+The build generates all declared pre-rendered assets (currently 12 images: two scenes × two themes × three formats). By default the Worker serves these without running expensive rasterization. Custom scene parameters are available locally and in CLI; a Worker can explicitly opt in with `ALLOW_PIXEL_RENDER=1` after measuring its plan's CPU and memory budget. The project does not assume a paid plan.
 
-For local development use `npm run worker:dev`. Custom seed/frame-count rendering is enabled on the Node server and CLI; on Workers it is explicitly opt-in via `ALLOW_PIXEL_RENDER=1` and may require a paid plan. Do not enable it until CPU and abuse limits have been measured. Default pre-rendered routes work with `seed=1` and `frames=32`.
+Dynamic profile requests are cached using normalized, validated parameters. Uncached profile or expensive render requests use Cloudflare's Rate Limiting binding. Its default budget is 30 cache misses/minute per Cloudflare location, approximate rather than a global hard quota. Set `PROFILE_ALLOWLIST` to comma-separated usernames (for example `Kukutx`) to operate a personal deployment; empty means public profile rendering. Change the rate-limiter namespace if it collides with an existing namespace in your Cloudflare account. Keep the token restricted even when using an allowlist.
+
+```sh
+npm run worker:dev
+npm run worker:check
+bash scripts/smoke-worker.sh
+```
+
+The final command assumes assets have already been built. It starts a local Worker and verifies real HTTP responses. The dry run and local tests are not evidence of production deployment.
 
 ## README integration
 
@@ -54,39 +75,56 @@ Replace the example host with your deployed Worker hostname:
 
 ```md
 ![Balote](https://your-worker.example/api/balote?format=gif&theme=light)
+![Laundry](https://your-worker.example/api/laundry?format=gif&theme=dark)
 ![GitHub stats](https://your-worker.example/api/stats?username=Kukutx&theme=dark)
-![Streak](https://your-worker.example/api/streak?username=Kukutx)
-![Heatmap](https://your-worker.example/api/heatmap?username=Kukutx)
+![Contribution snake](https://your-worker.example/api/snake?username=Kukutx)
+![Typing](https://your-worker.example/api/typing?text=Hello%20GitHub)
 ```
 
-Alternatively commit CLI-generated PNG/GIF/SVG assets to your profile repository and reference relative paths. GitHub image proxy caching can delay updates.
+Alternatively generate images locally, commit them to your profile repository, and reference relative paths. GitHub's image proxy may cache dynamic images; SVG animation support must be verified on the actual profile. Use PNG/GIF or `motion=false` where a static alternative is required.
 
-### API
+## HTTP API
 
-- `GET /`: interactive preview/configuration gallery
-- `GET /health`: health check
-- `GET /api/components`: component metadata
-- `GET /api/:id`: render a component
-- Parameters: `username` (data cards), `theme=light|dark`, `format=svg|png|gif`, `seed=0..4294967295`, `frames=2..48` (Balote).
+| Route | Result |
+| --- | --- |
+| `GET /` | Component gallery |
+| `GET /health` | Service version and feature availability |
+| `GET /api/components` | Machine-readable component manifest |
+| `GET /api/:id` | Component image |
+| `HEAD /api/:id` | Image headers without body |
 
-## Architecture
+All components support `theme=light|dark` and their declared `format`. Profile components require `username`. The manifest exposes every component-specific parameter, type, default and valid range. Unknown and duplicate parameters are rejected. The following are the currently supported extras:
+
+| Component | Parameters |
+| --- | --- |
+| balote, laundry | `seed=0..4294967295`, `frames=2..48`, `fps=4..12`, `start=0..48` seconds beyond the default start |
+| stats, streak, heatmap, activity | `year=rolling` (default) or `YYYY` (2008 through current UTC year) |
+| snake | `year`, `duration=12..60`, `motion=true|false` |
+| languages | `limit=3..10` |
+| typing | `text` (80 characters), `duration=2..12`, `motion=true|false` |
+
+GitHub repository totals and stars include public owned repositories including forks; primary language counts exclude forks and repositories without a primary language. Languages are repository counts, not source-code byte proportions. Calendar statistics cover the chosen period, not lifetime activity. The current streak allows a zero contribution count today if yesterday is part of an active streak. Historical end-of-year streaks are bounded by the selected year's calendar. Repository pagination is bounded at 2,000 repositories; incomplete data returns an error rather than a misleading partial total.
+
+Image routes return explicit HTTP status codes (400, 403, 404, 422, 429, 502, 503). Errors are non-cacheable. Dynamic images use ETags, and valid conditional requests can receive 304.
+
+## Extend ProfileForge
 
 ```text
-src/core/        Component contract, registry, options, statistics
-src/providers/   GitHub data adapter and cache
-src/engine/      Isolated original Pixel Plays rasterizer/scene
-src/renderers/   PNG, GIF, SVG serializers
-src/components/  Independent modules
-src/themes/      Shared card themes
-src/api/         Runtime-neutral HTTP handler, gallery, Worker adapter
-src/cli.ts       Local generation
-src/server.ts    Node preview server
-scripts/         Pre-rendered assets build
-tests/           Automated tests
+src/core/         Component contract, parameter schema, registry, statistics
+src/providers/    GitHub calendar/overview adapter and bounded memoization
+src/engine/       Shared original Pixel Plays rasterizer and scene adapter
+src/renderers/    SVG, PNG, GIF encoders
+src/components/   Independent components
+src/themes/       Shared theme tokens
+src/api/          Runtime-neutral HTTP, gallery and Worker adapters
+src/cli.ts        Node generation from component metadata
+src/server.ts     Local Node preview
+scripts/          Registry-driven pre-render and Worker smoke test
+tests/            Contract, provider, rendering, HTTP, security regressions
 ```
 
-To add a component, implement the `Component` interface in `src/core/types.ts`, declare supported formats and data requirements, and register it in `src/index.ts`. Renderers and providers are independently reusable. New scene modules should expose deterministic frame generation with no browser globals; do not make the core depend on Cloudflare. See [architecture notes](docs/architecture.md).
+Add a module implementing `Component` (or use `pixelComponent`), then register it once in `src/index.ts`. API routes, parameter validation, the manifest, gallery controls, CLI flags, and pre-rendered builds discover the declaration automatically. The base supports lightweight dynamic, pre-rendered, and opt-in compute-heavy execution. See [architecture](docs/architecture.md), [extension guide](docs/adding-components.md), and [audit notes](docs/audit-v0.2.md).
 
 ## Credits and license
 
-ProfileForge is MIT licensed. The ported rasterizer and Balote game are derived from [Pixel Plays](https://github.com/amirmushichge/pixel-plays), copyright (c) 2026 Amir Mushich, MIT. See [upstream license](LICENSES/Pixel-Plays.txt). Browser UI, input handling and audio were removed; automatic input and deterministic random seeding were added. No upstream music or image assets are distributed.
+ProfileForge is MIT licensed. The original software rasterizer and Balote/Rooftop Laundry scenes are adapted from [Pixel Plays](https://github.com/amirmushichge/pixel-plays), copyright (c) 2026 Amir Mushich, MIT. See [upstream license](LICENSES/Pixel-Plays.txt). The upstream browser UI, input, and audio were removed; automatic input and deterministic seeding were added. No upstream music or image assets are distributed.

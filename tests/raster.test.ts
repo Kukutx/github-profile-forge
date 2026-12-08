@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { inflateSync } from 'node:zlib';
 import { createLaundry } from '../src/engine/pixel-plays-laundry.mjs';
 import { createBalote } from '../src/engine/pixel-plays-balote.mjs';
@@ -76,4 +77,10 @@ test('dark SVG preserves real white scene pixels and omits the dark background',
   const result=pixelSvg(Uint32Array.of(0xff17110d,0xffffffff),2,1,'test',true);
   assert.match(result,/<path fill="#ffffff"/);
   assert.doesNotMatch(result,/<path fill="#0d1117"/);
+});
+test('Balote light default raster is pixel-identical to the v0.1.0 built preview',()=>{
+  const scene=createBalote(1);scene.advance(1.5);
+  const p=scene.render(),rgba=Buffer.alloc(p.length*4);
+  for(let i=0;i<p.length;i++)rgba.writeUInt32LE(p[i],i*4);
+  assert.equal(createHash('sha256').update(rgba).digest('hex'),'18c156bf9b04840dd0ea6602fae2b3afdc2a08aae226cbf5afca895cc1c0d265');
 });

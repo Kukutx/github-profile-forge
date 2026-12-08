@@ -15,7 +15,8 @@ if(!id||id==='--help'||id==='--list'){
     console.log(JSON.stringify({id,formats:component.formats,requiresProfile:component.requiresProfile,parameters:component.parameters??{}},null,2));
   }else{
     const params=new URLSearchParams();
-    for(const key of keys)if(typeof values[key]==='string')params.set(key,values[key] as string);
+    const dynamicValues=values as Record<string,string|boolean|undefined>;
+    for(const key of keys)if(typeof dynamicValues[key]==='string')params.set(key,dynamicValues[key] as string);
     const options=componentOptions(component,params),out=String(values.out??'output/'+id+'.'+options.format);
     const provider=component.requiresProfile?githubProvider(process.env.GITHUB_TOKEN??''):undefined;
     const result=await registry.render(id,{options,provider});
