@@ -15,7 +15,9 @@ export interface Runtime {
   assets?: {fetch(request:Request):Promise<Response>};
 }
 export interface ImageRequest {component:Component;options:RenderOptions;asset?:string;key:URL}
-const cacheRevision='0.3.0';
+import { VERSION } from '../core/version.ts';
+import { componentManifest,manifest } from '../core/manifest.ts';
+const cacheRevision=VERSION;
 export function json(value:unknown,status=200){return Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});}
 export function imageError(message:string,status:number,retryAfter?:number){
   const headers:Record<string,string>={'Content-Type':'image/svg+xml','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
@@ -86,7 +88,8 @@ export async function handle(request:Request,runtime:Runtime={}):Promise<Respons
   try{
     if(url.pathname==='/')response=new Response(gallery(registry,{customPixels:runtime.allowPixelRender===true,profileAvailable:!!runtime.provider}),{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"}});
     else if(url.pathname==='/health')response=json({ok:true,version:cacheRevision,profileAvailable:!!runtime.provider,customPixels:runtime.allowPixelRender===true});
-    else if(url.pathname==='/api/components')response=json(registry.list().map(({render,...metadata})=>({...metadata,execution:metadata.execution??'dynamic',parameters:metadata.parameters??{},defaultFormat:metadata.defaultFormat??metadata.formats[0]})));
+    else if(url.pathname==='/api/components')response=json(componentManifest(registry));
+    else if(url.pathname==='/api/manifest')response=json(manifest(registry));
     else{
       const resolved=resolveImage(url,runtime);
       response=resolved?await renderImage(resolved,runtime):json({error:'Not found'},404);

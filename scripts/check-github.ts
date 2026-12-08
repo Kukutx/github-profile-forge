@@ -7,3 +7,10 @@ for(const c of registry.list().filter(c=>c.requiresProfile)){
   if(typeof result.body!=='string'||!result.body.startsWith('<svg '))throw new Error('Invalid live output: '+c.id);
   console.log('Live GitHub data: '+c.id+' OK');
 }
+
+const historicalYear=String(new Date().getUTCFullYear()-1);
+for(const c of registry.list().filter(c=>c.requiresProfile&&c.parameters?.year)){
+  const result=await registry.render(c.id,{options:componentOptions(c,new URLSearchParams({username,year:historicalYear})),provider});
+  if(typeof result.body!=='string'||!result.body.startsWith('<svg '))throw new Error('Invalid historical output: '+c.id);
+  console.log('Live historical GitHub data: '+c.id+' OK');
+}

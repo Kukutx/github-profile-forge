@@ -5,7 +5,7 @@ import type { Component, RenderContext, RenderResult,ParameterSpec,DataSource } 
 const reserved=new Set(['username','theme','format','__proto__','constructor','prototype','out','help','toString','valueOf','hasOwnProperty']);
 const policies=new Set(['dynamic','pre-rendered','compute']);
 const capabilities=new Set(['calendar','overview']);
-const reservedIds=new Set(['components']);
+const reservedIds=new Set(['components','manifest']);
 function validateSpec(key:string,spec:ParameterSpec){
   if(!spec||typeof spec!=='object'||!['integer','enum','boolean','string'].includes(spec.type)||typeof spec.label!=='string'||!spec.label.trim()||spec.label.length>120)throw new Error('Invalid parameter schema: '+key);
   if(spec.type==='integer'&&(!Number.isSafeInteger(spec.default)||!Number.isSafeInteger(spec.min)||!Number.isSafeInteger(spec.max)||spec.default<spec.min||spec.default>spec.max))throw new Error('Invalid integer schema: '+key);

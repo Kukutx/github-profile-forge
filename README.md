@@ -58,7 +58,7 @@ npx wrangler secret put GITHUB_TOKEN
 npm run deploy
 ```
 
-The build generates all declared pre-rendered assets (currently 12 images: two scenes × two themes × three formats). By default the Worker serves these without running expensive rasterization. Custom scene parameters are available locally and in CLI; a Worker can explicitly opt in with `ALLOW_PIXEL_RENDER=1` after measuring its plan's CPU and memory budget. The project does not assume a paid plan.
+The build generates all declared pre-rendered assets (currently 18 images: two scenes × three themes × three formats). By default the Worker serves these without running expensive rasterization. Custom scene parameters are available locally and in CLI; a Worker can explicitly opt in with `ALLOW_PIXEL_RENDER=1` after measuring its plan's CPU and memory budget. The project does not assume a paid plan.
 
 Dynamic profile requests use bounded, validated cache keys and completed-data caches. The Worker does not share pending upstream I/O between invocations. Its edge cache includes the deployed version and optional CACHE_NAMESPACE. Invalid cache entries or cache I/O failures are treated as misses; the limiter fails closed for dynamic misses. All uncached dynamic render requests use Cloudflare's Rate Limiting binding. Arbitrary typing banners bypass the Worker edge cache to avoid high-cardinality cache pollution. Its default budget is 30 cache misses/minute per Cloudflare location, approximate rather than a global hard quota. Set `PROFILE_ALLOWLIST` to comma-separated usernames (for example `Kukutx`) to operate a personal deployment; empty means public profile rendering. Change the rate-limiter namespace if it collides with an existing namespace in your Cloudflare account. Keep the token restricted even when using an allowlist.
 
@@ -94,7 +94,7 @@ Alternatively generate images locally, commit them to your profile repository, a
 | `GET /api/:id` | Component image |
 | `HEAD /api/:id` | Image headers without body |
 
-All components support `theme=light|dark` and their declared `format`. Profile components require `username`. The manifest exposes every component-specific parameter, type, default and valid range. Unknown and duplicate parameters are rejected. The following are the currently supported extras:
+All components support `theme=light|dark|nord` and their declared `format`. Profile components require `username`. The manifest exposes every component-specific parameter, type, default and valid range. Unknown and duplicate parameters are rejected. The following are the currently supported extras:
 
 | Component | Parameters |
 | --- | --- |
@@ -133,3 +133,5 @@ ProfileForge is MIT licensed. The original software rasterizer and Balote/Roofto
 ## Verification and release policy
 
 Run `npm ci`, `npm run typecheck`, `npm test`, and `npm run build`. The adversarial suite uses deterministic input fuzzing, synthetic upstream/edge-cache faults and a test-only extension registered through all consumer surfaces. See [v0.3 audit](docs/audit-v0.3.md) for verified scope and remaining limitations. The dependency lockfile is checked in; CI uses `npm ci` and separately checks npm advisories at high severity.
+
+The versioned discovery endpoint `/api/manifest` exposes supported themes, formats, limits and component metadata. `/api/components` retains its existing array response. Alternate providers may implement calendar or overview independently; the render boundary validates returned data and isolates snapshots.

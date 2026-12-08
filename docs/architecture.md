@@ -30,3 +30,7 @@ Node handles local CLI generation and a local-only HTTP preview. Workers default
 The Worker does not require a database. Persistent cross-location data cache, global quota enforcement, historical lifetime aggregation, and production credential tests are intentionally outside the current baseline.
 
 Asset builds stage the full set before replacing the generated directory, so an ordinary render failure does not overwrite the previous successful build. Dependency installation is locked by package-lock.json and npm ci. Concurrent publication to the same local build directory is not supported. The `dataNeeds` declaration describes built-in calendar/overview requirements; it is not an authorization boundary.
+
+## Theme and provider extensibility (v0.4)
+
+Theme names, palette tokens, calendar colors, snake colors and pixel backgrounds are derived from `src/themes/catalog.ts`. The palette catalog is immutable; adding Nord exercises this single source of truth. The asset planner and gallery derive variants from the catalog. A source may implement calendar, overview or the legacy combined profile method. A per-render adapter validates identity, dates, totals, language counts and colors; unsupported capabilities fail explicitly. This adapter does not authorize or sandbox arbitrary component code. The existing component discovery array is preserved; `/api/manifest` has a separately versioned discovery schema.
