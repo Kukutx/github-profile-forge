@@ -1,3 +1,6 @@
+import { memoizeValue } from '../core/cache.ts';
+import type { CacheOptions } from '../core/cache.ts';
+import { isUsername } from '../core/options.ts';
 import type { DataProvider,ProfileData,CalendarData,OverviewData,ContributionDay,LanguageCount } from '../core/types.ts';
 export class GitHubError extends Error {
   readonly status:number;
@@ -94,23 +97,15 @@ export function githubProvider(token: string, fetcher: typeof fetch = fetch): Da
   return {calendar,overview,async profile(username){const [a,b]=await Promise.all([calendar(username),overview(username)]);return {...b,...a};}};
 }
 export function memoize<T>(load:(key:string)=>Promise<T>,ttl=900000,max=128):(key:string)=>Promise<T>{
-  if(!Number.isFinite(ttl)||ttl<=0||!Number.isSafeInteger(max)||max<1)throw new Error('Invalid cache configuration');
-  const cache=new Map<string,{expires:number;value:Promise<T>}>();
-  return key=>{
-    const now=Date.now(),hit=cache.get(key);
-    if(hit&&hit.expires>now){cache.delete(key);cache.set(key,hit);return hit.value;}
-    const value=Promise.resolve().then(()=>load(key));
-    cache.delete(key);const entry={expires:now+ttl,value};cache.set(key,entry);
-    while(cache.size>max)cache.delete(cache.keys().next().value!);
-    value.then(()=>{if(cache.get(key)===entry)entry.expires=Date.now()+ttl;},()=>{if(cache.get(key)===entry)cache.delete(key);});
-    return value;
-  };
+  return memoizeValue(load,{ttl,max});
 }
-export function cachedProvider(provider:DataProvider,ttl=900000,max=128):DataProvider{
-  const profiles=memoize(key=>provider.profile(key),ttl,max);
-  const calendars=provider.calendar?memoize(key=>{const [login,year]=key.split(':');return provider.calendar!(login,year==='rolling'?undefined:Number(year));},ttl,max):undefined;
-  const overviews=provider.overview?memoize(key=>provider.overview!(key),ttl,max):undefined;
-  const calendar=calendars?(username:string,year?:number)=>calendars(username.toLowerCase()+':'+(year??'rolling')):undefined;
-  const overview=overviews?(username:string)=>overviews(username.toLowerCase()):undefined;
-  return {calendar,overview,profile:calendar&&overview?async(username):Promise<ProfileData>=>{const [a,b]=await Promise.all([calendar(username),overview(username)]);return {...b,...a};}:username=>profiles(username.toLowerCase())};
+export function cachedProvider(provider:DataProvider,ttl=900000,max=128,options:Pick<CacheOptions,'coalesce'|'maxPending'>={}):DataProvider{
+  const config={ttl,max,clone:true,...options,busy:()=>new GitHubError('GitHub request concurrency limit exceeded',503,5)};
+  const profiles=memoizeValue(key=>provider.profile(key),config);
+  const calendars=provider.calendar?memoizeValue(key=>{const [login,year]=key.split(':');return provider.calendar!(login,year==='rolling'?undefined:Number(year));},config):undefined;
+  const overviews=provider.overview?memoizeValue(key=>provider.overview!(key),config):undefined;
+  function normalized(username:string){if(!isUsername(username))throw new GitHubError('Invalid GitHub username',400);return username.toLowerCase();}
+  const calendar=calendars?async(username:string,year?:number)=>calendars(normalized(username)+':'+(year??'rolling')):undefined;
+  const overview=overviews?async(username:string)=>overviews(normalized(username)):undefined;
+  return {calendar,overview,profile:calendar&&overview?async(username):Promise<ProfileData>=>{const [a,b]=await Promise.all([calendar(username),overview(username)]);return {...b,...a};}:async username=>profiles(normalized(username))};
 }
