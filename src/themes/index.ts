@@ -1,6 +1,12 @@
-import type { ThemeName } from '../core/types.ts';
-export const themes = {
-  light: { bg: '#ffffff', fg: '#1f2328', muted: '#656d76', border: '#d0d7de', accent: '#1a7f37', levels: ['#ebedf0','#9be9a8','#40c463','#30a14e','#216e39'] },
-  dark: { bg: '#0d1117', fg: '#e6edf3', muted: '#8b949e', border: '#30363d', accent: '#3fb950', levels: ['#161b22','#0e4429','#006d32','#26a641','#39d353'] }
-} as const;
-export function theme(name: ThemeName) { return themes[name]; }
+export { themes,themeNames } from './catalog.ts';
+export type { Palette,ThemeName } from './catalog.ts';
+import { themes } from './catalog.ts';
+import type { ThemeName } from './catalog.ts';
+export function theme(name:ThemeName){
+  if(!Object.hasOwn(themes,name))throw new Error('Unknown theme');
+  return themes[name];
+}
+export function packedColor(hex:string):number{
+  if(!/^#[0-9a-f]{6}$/i.test(hex))throw new Error('Invalid palette color');
+  return (0xff000000|parseInt(hex.slice(1,3),16)|(parseInt(hex.slice(3,5),16)<<8)|(parseInt(hex.slice(5,7),16)<<16))>>>0;
+}

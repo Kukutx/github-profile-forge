@@ -1,7 +1,8 @@
 export type Format = 'svg' | 'png' | 'gif';
 export const formats = ['svg','png','gif'] as const;
-export type ThemeName = 'light' | 'dark';
-export const themeNames = ['light','dark'] as const;
+import type { ThemeName } from '../themes/catalog.ts';
+export type { ThemeName } from '../themes/catalog.ts';
+export { themeNames } from '../themes/catalog.ts';
 export interface ContributionDay { date: string; count: number; level?: 0|1|2|3|4 }
 export interface CalendarData { login:string; total:number; days: readonly ContributionDay[]; year?:number }
 export interface LanguageCount { name:string; repositories:number; color?:string }

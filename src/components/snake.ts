@@ -14,7 +14,7 @@ export const snake:Component={
       const at=Math.max(.0001,Math.min(.9999,(d.step+.5)/steps));
       return '<rect x="'+d.x+'" y="'+d.y+'" width="10" height="10" rx="2" fill="'+t.levels[d.level]+'">'+(d.count>0?'<animate attributeName="fill" dur="'+duration+'s" repeatCount="indefinite" calcMode="discrete" values="'+t.levels[d.level]+';'+t.levels[0]+';'+t.levels[0]+'" keyTimes="0;'+at.toFixed(5)+';1"/>':'')+'</rect>';
     }).join('');
-    const animatedSnake=path.length>1?Array.from({length:5},(_,i)=>'<circle r="'+(i===4?5:3+i*.4)+'" fill="'+(c.options.theme==='dark'?'#d2a8ff':'#8250df')+'"><animateMotion path="M'+path.join(' L')+'" dur="'+duration+'s" begin="'+(-i*duration/steps).toFixed(4)+'s" repeatCount="indefinite"/></circle>').join(''):'';
+    const animatedSnake=path.length>1?Array.from({length:5},(_,i)=>'<circle r="'+(i===4?5:3+i*.4)+'" fill="'+t.snake+'"><animateMotion path="M'+path.join(' L')+'" dur="'+duration+'s" begin="'+(-i*duration/steps).toFixed(4)+'s" repeatCount="indefinite"/></circle>').join(''):'';
     const content='<text x="18" y="27" font-size="15" font-weight="600">'+escapeXml(p.login+' · Contribution snake · '+periodLabel(p))+'</text>'+
       (motion&&path.length>1?'<style>.pf-static{display:none}@media (prefers-reduced-motion:reduce){.pf-motion{display:none}.pf-static{display:inline}}</style><g class="pf-static">'+staticCells+'</g><g class="pf-motion">'+animatedCells+animatedSnake+'</g>':staticCells)+
       '<text x="18" y="143" font-size="11" fill="'+t.muted+'">'+escapeXml(p.total.toLocaleString('en-US')+' contributions · '+(motion?'calendar traversal':'static calendar'))+'</text>';

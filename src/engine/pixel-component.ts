@@ -4,6 +4,7 @@ import type { PixelScene,PixelSceneFactory } from './scene.ts';
 import { pixelSvg } from '../renderers/svg.ts';
 import { encodePng } from '../renderers/png.ts';
 import { encodeGif } from '../renderers/gif.ts';
+import { theme,packedColor } from '../themes/index.ts';
 import { compositeOpaque } from '../renderers/pixels.ts';
 export interface PixelComponentDefinition {
   id:string;
@@ -36,17 +37,16 @@ export function definePixelComponent(def:PixelComponentDefinition):Component{
       if(def.dimensions&&(def.dimensions.width!==width||def.dimensions.height!==height))throw new Error('Scene dimensions do not match metadata');
       const start=Number(options.params?.start??0),fps=Number(options.params?.fps??8);
       scene.advance((def.initialTime??1.5)+start);
-      const dark=options.theme==='dark';
+      const background=packedColor(theme(options.theme).pixelBackground);
       function raster(){
         const frame=scene.render();
         if(!(frame instanceof Uint32Array)||frame.length!==width*height)throw new Error('Invalid scene frame');
         const p=frame.slice();
-        if(dark){
+        if(background!==0xffffffff){
           const mask=scene.backgroundMask?.();
           if(mask&&mask.length!==p.length)throw new Error('Invalid scene background mask');
-          for(let i=0;i<p.length;i++)if(p[i]===0xffffffff&&(!mask||mask[i]))p[i]=0xff17110d;
+          for(let i=0;i<p.length;i++)if(p[i]===0xffffffff&&(!mask||mask[i]))p[i]=background;
         }
-        const background=dark?0xff17110d:0xffffffff;
         for(let i=0;i<p.length;i++)if(p[i]>>>24!==255)p[i]=compositeOpaque(p[i],background);
         return p;
       }
@@ -56,7 +56,7 @@ export function definePixelComponent(def:PixelComponentDefinition):Component{
         return {contentType:'image/gif',body:encodeGif(frames(),width,height,delays)};
       }
       const p=raster();
-      if(options.format==='svg')return {contentType:'image/svg+xml',body:pixelSvg(p,width,height,title,dark)};
+      if(options.format==='svg')return {contentType:'image/svg+xml',body:pixelSvg(p,width,height,title,options.theme)};
       return {contentType:'image/png',body:await encodePng(p,width,height)};
     }
   };

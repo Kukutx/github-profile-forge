@@ -32,7 +32,7 @@ test('extension works across registry, CLI, manifest, gallery, HTTP, asset plann
   assert.deepEqual(manifest.map(c=>c.id),['extension-fixture']);assert.equal(Object.keys(manifest[0].parameters).length,4);
   const gallery=await (await handle(request('/'),{registry:r})).text();
   for(const name of ['offset','layout','visible','message'])assert.ok(gallery.includes('data-param="'+name+'"'));
-  const variants=planAssets(r);assert.deepEqual(variants.map(v=>v.path),['/generated/extension-fixture-light.svg','/generated/extension-fixture-dark.svg']);
+  const variants=planAssets(r);assert.deepEqual(variants.map(v=>v.path),['/generated/extension-fixture-light.svg','/generated/extension-fixture-dark.svg','/generated/extension-fixture-nord.svg']);
   for(const v of variants)assert.equal((await r.render(v.id,{options:v.options})).contentType,'image/svg+xml');
   const worker=createWorker({registry:r,getCache:()=>undefined});
   const env:WorkerEnv={ASSETS:{fetch:async req=>{assert.equal(new URL(req.url).pathname,'/generated/extension-fixture-dark.svg');return new Response('<svg></svg>',{headers:{'content-type':'image/svg+xml'}});}}};

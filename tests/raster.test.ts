@@ -109,3 +109,8 @@ test('raster adapter composites partial alpha consistently and SVG preserves dir
   assert.match(svg,/fill-opacity="0\.501961"/);
   assert.doesNotMatch(svg,/<path fill="#000000"/);
 });
+
+test('new theme is consumed by pixel SVG through the common palette',()=>{
+  const svg=pixelSvg(Uint32Array.of(0xff40342e,0xffffffff),2,1,'nord','nord');
+  assert.match(svg,/fill="#2e3440"/);assert.match(svg,/<path fill="#ffffff"/);
+});
