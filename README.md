@@ -2,6 +2,13 @@
 
 An extensible TypeScript/Node.js engine for GitHub profile README images: authentic Pixel Plays dioramas, GitHub data cards, and animated decorations. The project can generate standalone image files or serve them through Cloudflare Workers.
 
+**Try it:** the [live gallery](https://github-profile-forge.liuzhongli.workers.dev) previews every component, lets you pick a theme and options, and copies the Markdown for your README.
+
+<p align="center">
+  <img src="https://github-profile-forge.liuzhongli.workers.dev/api/balote?format=gif&theme=light" width="360" height="280" alt="Balote: an isometric bocce court replaying a match">
+  <img src="https://github-profile-forge.liuzhongli.workers.dev/api/laundry?format=gif&theme=dark" width="360" height="280" alt="Rooftop Laundry: clothes drying in the wind on a rooftop">
+</p>
+
 ## Components
 
 | ID | Formats | Profile data | Description |
@@ -72,15 +79,17 @@ The final command assumes assets have already been built. It starts a local Work
 
 ## README integration
 
-Replace the example host with your deployed Worker hostname:
+The public instance at `https://github-profile-forge.liuzhongli.workers.dev` can be used directly; the gallery builds these links for you. Replace the username with yours:
 
 ```md
-![Balote](https://your-worker.example/api/balote?format=gif&theme=light)
-![Laundry](https://your-worker.example/api/laundry?format=gif&theme=dark)
-![GitHub stats](https://your-worker.example/api/stats?username=Kukutx&theme=dark)
-![Contribution snake](https://your-worker.example/api/snake?username=Kukutx)
-![Typing](https://your-worker.example/api/typing?text=Hello%20GitHub)
+![Balote](https://github-profile-forge.liuzhongli.workers.dev/api/balote?format=gif&theme=light)
+![Laundry](https://github-profile-forge.liuzhongli.workers.dev/api/laundry?format=gif&theme=dark)
+![GitHub stats](https://github-profile-forge.liuzhongli.workers.dev/api/stats?username=Kukutx&theme=dark)
+![Contribution snake](https://github-profile-forge.liuzhongli.workers.dev/api/snake?username=Kukutx)
+![Typing](https://github-profile-forge.liuzhongli.workers.dev/api/typing?text=Hello%20GitHub)
 ```
+
+The public instance is rate limited (see above) and offers no uptime guarantee. For heavy traffic, a custom allowlist or your own token, deploy your own Worker and use its hostname instead.
 
 Alternatively generate images locally, commit them to your profile repository, and reference relative paths. GitHub's image proxy may cache dynamic images; SVG animation support must be verified on the actual profile. Use PNG/GIF or `motion=false` where a static alternative is required.
 
