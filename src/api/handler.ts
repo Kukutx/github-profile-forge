@@ -1,5 +1,5 @@
 import { registry as defaultRegistry } from '../index.ts';
-import { InputError,componentOptions,assetPath,canonicalParams } from '../core/options.ts';
+import { InputError,componentOptions,assetPath,canonicalParams,MAX_QUERY_LENGTH } from '../core/options.ts';
 import type { Registry } from '../core/registry.ts';
 import { GitHubError } from '../providers/github.ts';
 import type { Component,RenderOptions,DataProvider } from '../core/types.ts';
@@ -10,10 +10,11 @@ export interface Runtime {
   provider?: DataProvider;
   allowPixelRender?: boolean;
   profileAllowlist?:ReadonlySet<string>;
+  cacheNamespace?:string;
   assets?: {fetch(request:Request):Promise<Response>};
 }
 export interface ImageRequest {component:Component;options:RenderOptions;asset?:string;key:URL}
-const cacheRevision='0.2.0';
+const cacheRevision='0.3.0';
 export function json(value:unknown,status=200){return Response.json(value,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});}
 export function imageError(message:string,status:number,retryAfter?:number){
   const headers:Record<string,string>={'Content-Type':'image/svg+xml','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
@@ -25,6 +26,7 @@ export function resolveImage(url:URL,runtime:Runtime):ImageRequest|undefined{
   if(!match)return undefined;
   const component=(runtime.registry??defaultRegistry).get(match[1]);
   if(!component)return undefined;
+  if(url.search.length>MAX_QUERY_LENGTH+1)throw new InputError('Query too long');
   const options=componentOptions(component,url.searchParams);
   if(component.requiresProfile){
     if(runtime.profileAllowlist?.size&&!runtime.profileAllowlist.has(options.username!))throw new GitHubError('Profile is not enabled on this deployment',403);
@@ -37,12 +39,17 @@ export function resolveImage(url:URL,runtime:Runtime):ImageRequest|undefined{
   const key=new URL(url.origin+url.pathname);
   key.search=canonicalParams(component,options).toString();
   key.searchParams.set('__pf_rev',cacheRevision+'-'+(component.revision??1));
+  if(runtime.cacheNamespace)key.searchParams.set('__pf_namespace',runtime.cacheNamespace);
   return {component,options,asset,key};
 }
 export function asError(error:unknown):Response{
   const status=error instanceof InputError?400:error instanceof GitHubError?error.status:502;
   const message=error instanceof InputError||error instanceof GitHubError?error.message:'Unable to render component';
   return imageError(message,status,error instanceof GitHubError?error.retryAfter:undefined);
+}
+export function imageContentType(format:string):string{return format==='svg'?'image/svg+xml':'image/'+format;}
+export function isImageResponse(response:Response,format:string):boolean{
+  return response.status===200&&response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()===imageContentType(format)&&response.body!==null;
 }
 function imageHeaders(contentType:string,ttl:number):Headers{
   return new Headers({'Content-Type':contentType,'Cache-Control':ttl===0?'no-store':'public, max-age='+ttl+', s-maxage='+ttl,'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; sandbox"});
@@ -53,6 +60,7 @@ export async function renderImage(resolved:ImageRequest,runtime:Runtime):Promise
     if(component.execution==='pre-rendered'&&!runtime.allowPixelRender){
       const response=await runtime.assets!.fetch(new Request(new URL(asset!,key.origin)));
       if(!response.ok)throw new GitHubError('Pre-rendered asset missing; run npm run build:assets',503);
+      if(!isImageResponse(response,options.format))throw new GitHubError('Pre-rendered asset has an unexpected content type',502);
       const headers=imageHeaders(contentType,3600),etag=response.headers.get('etag');
       if(etag)headers.set('etag',etag);
       return new Response(response.body,{headers});

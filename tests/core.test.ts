@@ -72,6 +72,6 @@ test('HTTP gallery, metadata, cards, and validation',async()=>{
   const good=await handle(req('/api/stats?username=Test'),{provider});
   assert.equal(good.status,200);assert.equal(good.headers.get('content-type'),'image/svg+xml');
   assert.equal((await handle(req('/api/balote?seed=9'))).status,422);
-  const asset=await handle(req('/api/balote?format=gif'),{assets:{fetch:async r=>{assert.equal(new URL(r.url).pathname,'/generated/balote-light.gif');return new Response('asset');}}});
+  const asset=await handle(req('/api/balote?format=gif'),{assets:{fetch:async r=>{assert.equal(new URL(r.url).pathname,'/generated/balote-light.gif');return new Response('asset',{headers:{'content-type':'image/gif'}});}}});
   assert.equal(asset.status,200);assert.equal(asset.headers.get('content-type'),'image/gif');
 });

@@ -53,7 +53,7 @@ test('new components support static animation alternatives and escaped content',
   assert.equal(langs.status,200);assert.match(await langs.text(),/TypeScript/);
 });
 test('Worker serves new pre-rendered components and rate limits uncached dynamic requests',async()=>{
-  const env={GITHUB_TOKEN:'test-token',ASSETS:{fetch:async(request:Request)=>{assert.equal(new URL(request.url).pathname,'/generated/laundry-dark.gif');return new Response('asset',{headers:{etag:'"asset"'}});}},RENDER_LIMITER:{limit:async()=>({success:false})}};
+  const env={GITHUB_TOKEN:'test-token',ASSETS:{fetch:async(request:Request)=>{assert.equal(new URL(request.url).pathname,'/generated/laundry-dark.gif');return new Response('asset',{headers:{etag:'"asset"','content-type':'image/gif'}});}},RENDER_LIMITER:{limit:async()=>({success:false})}};
   const ctx={waitUntil(){}};
   const res=await worker.fetch(req('/api/laundry?theme=dark&format=gif'),env,ctx);
   assert.equal(res.status,200);assert.equal(res.headers.get('content-type'),'image/gif');

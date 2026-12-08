@@ -8,7 +8,8 @@
   },
   "vars": {
     "ALLOW_PIXEL_RENDER": "0",
-    "PROFILE_ALLOWLIST": ""
+    "PROFILE_ALLOWLIST": "",
+    "CACHE_NAMESPACE": "default"
   },
   "observability": {
     "enabled": true
@@ -22,5 +23,8 @@
         "period": 60
       }
     }
-  ]
+  ],
+  "version_metadata": {
+    "binding": "VERSION_METADATA"
+  }
 }
