@@ -64,7 +64,7 @@ export async function renderImage(resolved:ImageRequest,runtime:Runtime):Promise
       const response=await runtime.assets!.fetch(new Request(new URL(asset!,key.origin)));
       if(!response.ok)throw new GitHubError('Pre-rendered asset missing; run npm run build:assets',503);
       if(!isImageResponse(response,options.format))throw new GitHubError('Pre-rendered asset has an unexpected content type',502);
-      const headers=imageHeaders(contentType,3600),etag=response.headers.get('etag');
+      const headers=imageHeaders(contentType,component.cacheMaxAgeSeconds??3600),etag=response.headers.get('etag');
       if(etag)headers.set('etag',etag);
       return new Response(response.body,{headers});
     }
@@ -76,10 +76,26 @@ export async function renderImage(resolved:ImageRequest,runtime:Runtime):Promise
     return new Response(result.body,{headers});
   }catch(error){return asError(error);}
 }
+/** Entity tags can contain commas inside the quoted opaque tag. */
+export function matchesEntityTag(condition:string,etag:string|null):boolean{
+  const input=condition.trim();
+  if(input==='*')return true;
+  if(!etag)return false;
+  const tags=input.match(/(?:W\/)?"[\x21\x23-\x7e\x80-\xff]*"/g);
+  if(!tags||input.replace(/(?:W\/)?"[\x21\x23-\x7e\x80-\xff]*"/g,'').replace(/[\s,]/g,'')!=='')return false;
+  return tags.some(tag=>tag.replace(/^W\//,'')===etag.replace(/^W\//,''));
+}
 export function conditionalResponse(request:Request,response:Response):Response{
-  const etag=response.headers.get('etag'),condition=request.headers.get('if-none-match');
-  if(response.ok&&condition&&(condition.trim()==='*'||(etag&&condition.split(',').some(tag=>tag.trim().replace(/^W\//,'')===etag.replace(/^W\//,'')))))return new Response(null,{status:304,headers:response.headers});
-  return request.method==='HEAD'?new Response(null,{status:response.status,headers:response.headers}):response;
+  const method=request.method,condition=request.headers.get('if-none-match');
+  const notModified=(method==='GET'||method==='HEAD')&&response.status===200&&condition!==null&&matchesEntityTag(condition,response.headers.get('etag'));
+  if(notModified||method==='HEAD'){
+    // Release the unused body; a Worker may be concurrently consuming a cloned cache branch.
+    void response.body?.cancel().catch(()=>{});
+    const headers=new Headers(response.headers);
+    if(notModified)headers.delete('content-length');
+    return new Response(null,{status:notModified?304:response.status,headers});
+  }
+  return response;
 }
 export async function handle(request:Request,runtime:Runtime={}):Promise<Response>{
   const url=new URL(request.url),registry=runtime.registry??defaultRegistry;
