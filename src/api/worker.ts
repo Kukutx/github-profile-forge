@@ -1,5 +1,6 @@
 import { handle,resolveImage,renderImage,asError,conditionalResponse,imageError,isImageResponse } from './handler.ts';
 import { githubProvider,cachedProvider } from '../providers/github.ts';
+import type { Registry } from '../core/registry.ts';
 import type { DataProvider } from '../core/types.ts';
 
 export interface WorkerEnv {
@@ -11,6 +12,7 @@ export interface WorkerEnv {
 export interface WorkerContext {waitUntil(p:Promise<unknown>):void}
 export interface ImageCache {match(key:Request):Promise<Response|undefined>;put(key:Request,value:Response):Promise<void>}
 interface WorkerDependencies {
+  registry?:Registry;
   getCache?:()=>ImageCache|undefined;
   createProvider?:(token:string)=>DataProvider;
 }
@@ -25,7 +27,7 @@ export function createWorker(dependencies:WorkerDependencies={}){
     }
     const namespace=[env.VERSION_METADATA?.id,env.CACHE_NAMESPACE].filter(Boolean).join(':');
     if(namespace.length>160||!/^[a-zA-Z0-9._:-]*$/.test(namespace))return conditionalResponse(request,imageError('Invalid cache namespace configuration',503));
-    const runtime={provider,assets:env.ASSETS,allowPixelRender:env.ALLOW_PIXEL_RENDER==='1',profileAllowlist:new Set((env.PROFILE_ALLOWLIST??'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean)),cacheNamespace:namespace};
+    const runtime={registry:dependencies.registry,provider,assets:env.ASSETS,allowPixelRender:env.ALLOW_PIXEL_RENDER==='1',profileAllowlist:new Set((env.PROFILE_ALLOWLIST??'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean)),cacheNamespace:namespace};
     const url=new URL(request.url);
     if(request.method!=='GET'&&request.method!=='HEAD')return handle(request,runtime);
     let resolved;

@@ -54,10 +54,12 @@ export function componentOptions(component:Component,params:URLSearchParams):Ren
   if(component.requiresProfile&&!base.username)throw new InputError('username is required');
   const extra:Record<string,ParameterValue>=Object.create(null);
   for(const [name,spec] of Object.entries(schema))extra[name]=parseValue(name,spec,params.get(name));
-  return Object.freeze({...base,username:base.username?.toLowerCase(),seed:typeof extra.seed==='number'?extra.seed:1,frames:typeof extra.frames==='number'?extra.frames:32,params:Object.freeze(extra)});
+  const normalized=Object.freeze({...base,username:base.username?.toLowerCase(),seed:typeof extra.seed==='number'?extra.seed:1,frames:typeof extra.frames==='number'?extra.frames:32,params:Object.freeze(extra)});
+  if(canonicalParams(component,normalized).toString().length>MAX_QUERY_LENGTH)throw new InputError('Normalized query too long');
+  return normalized;
 }
 function valueFor(name:string,spec:ParameterSpec,options:RenderOptions):ParameterValue{
-  const value=options.params&&Object.hasOwn(options.params,name)?options.params[name]:name==='seed'?options.seed:name==='frames'?options.frames:spec.default;
+  const value=options.params&&Object.hasOwn(options.params,name)?options.params[name]:name==='seed'&&spec.type==='integer'&&spec.max===sceneParameters.seed.max?options.seed:name==='frames'&&spec.type==='integer'&&spec.max===sceneParameters.frames.max?options.frames:spec.default;
   if(typeof value!==typeof spec.default)throw new InputError('Invalid value type: '+name);
   return value;
 }

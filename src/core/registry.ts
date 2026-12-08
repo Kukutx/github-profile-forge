@@ -13,6 +13,15 @@ function validateSpec(key:string,spec:ParameterSpec){
   if(spec.type==='string'&&(typeof spec.default!=='string'||!Number.isSafeInteger(spec.maxLength)||spec.maxLength<0||spec.maxLength>512||spec.default.length>spec.maxLength||(spec.pattern!==undefined&&(typeof spec.pattern!=='string'||spec.pattern.length>256||!new RegExp(spec.pattern,'u').test(spec.default)))))throw new Error('Invalid string schema: '+key);
   parseValue(key,spec,String(spec.default));
 }
+function publicSpec(spec:ParameterSpec):ParameterSpec{
+  const {label}=spec;
+  switch(spec.type){
+    case 'integer':return Object.freeze({type:spec.type,label,default:spec.default,min:spec.min,max:spec.max});
+    case 'enum':return Object.freeze({type:spec.type,label,default:spec.default,values:Object.freeze([...spec.values])});
+    case 'boolean':return Object.freeze({type:spec.type,label,default:spec.default});
+    case 'string':return Object.freeze({type:spec.type,label,default:spec.default,maxLength:spec.maxLength,pattern:spec.pattern});
+  }
+}
 function validateImage(result:RenderResult,format:string){
   const expected=format==='svg'?'image/svg+xml':'image/'+format;
   if(!result||result.contentType!==expected||(format==='svg'?typeof result.body!=='string':!(result.body instanceof Uint8Array)))throw new Error('Component returned an invalid output');
@@ -50,7 +59,7 @@ export class Registry {
     if(component.revision!==undefined&&(!Number.isSafeInteger(component.revision)||component.revision<1))throw new Error('Invalid component revision');
     if(component.dimensions&&(!Number.isSafeInteger(component.dimensions.width)||!Number.isSafeInteger(component.dimensions.height)||component.dimensions.width<1||component.dimensions.height<1||component.dimensions.width>8192||component.dimensions.height>8192))throw new Error('Invalid component dimensions');
     if(component.dataNeeds!==undefined&&(!Array.isArray(component.dataNeeds)||new Set(component.dataNeeds).size!==component.dataNeeds.length||component.dataNeeds.some(x=>!capabilities.has(x))||component.dataNeeds.length&&!component.requiresProfile))throw new Error('Invalid data dependencies');
-    const parameters=Object.freeze(Object.assign(Object.create(null),Object.fromEntries(entries.map(([k,s])=>[k,Object.freeze(s.type==='enum'?{...s,values:Object.freeze([...s.values])}:{...s})]))));
+    const parameters=Object.freeze(Object.assign(Object.create(null),Object.fromEntries(entries.map(([k,s])=>[k,publicSpec(s)]))));
     // Explicit allowlisted fields keep internal properties and accidental secrets out of the public manifest.
     const {id,title,description,category,defaultFormat,previewFormat,requiresProfile,execution,revision,cacheMaxAgeSeconds,edgeCache,render}=component;
     this.items.set(id,Object.freeze({id,title,description,category,defaultFormat,previewFormat,requiresProfile,execution,revision,cacheMaxAgeSeconds,edgeCache,render,formats:Object.freeze([...component.formats]),parameters,dataNeeds:component.dataNeeds?Object.freeze([...component.dataNeeds]):undefined,dimensions:component.dimensions?Object.freeze({width:component.dimensions.width,height:component.dimensions.height}):undefined}));
