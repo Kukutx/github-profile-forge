@@ -1,7 +1,6 @@
 // Pixel Plays software rasterizer, Copyright (c) 2026 Amir Mushich (MIT).
 // Adapted for headless independent instances; see LICENSES/Pixel-Plays.txt.
 export function createPixelEngine(settings = {}) {
-'use strict';
 // Shared pixel renderer for every game: orthographic camera, depth buffer, ramps, shadows, edges and wind.
 // A game sets window.PP_SCENE before loading this file, then draws through these globals.
 const SCENE = settings;

@@ -1,6 +1,8 @@
 import type { DataProvider,ProfileData,CalendarData,OverviewData,ContributionDay,LanguageCount } from '../core/types.ts';
 export class GitHubError extends Error {
-  constructor(message:string,readonly status=502,readonly retryAfter?:number){super(message);}
+  readonly status:number;
+  readonly retryAfter?:number;
+  constructor(message:string,status=502,retryAfter?:number){super(message);this.status=status;this.retryAfter=retryAfter;}
 }
 interface Repo {stargazerCount:number;isFork:boolean;primaryLanguage:{name:string;color:string|null}|null}
 interface RepositoryPage {totalCount:number;nodes:(Repo|null)[];pageInfo:{hasNextPage:boolean;endCursor:string|null}}
