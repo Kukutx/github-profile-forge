@@ -1,6 +1,6 @@
 {
   "name": "github-profile-forge",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "description": "Extensible GitHub profile README component engine",
@@ -24,8 +24,8 @@
     "test:browser": "node --experimental-strip-types scripts/check-browser.ts"
   },
   "devDependencies": {
-    "@types/node": "22.15.3",
-    "typescript": "5.8.3",
+    "@types/node": "22.20.7",
+    "typescript": "7.0.2",
     "wrangler": "4.172.0"
   }
 }

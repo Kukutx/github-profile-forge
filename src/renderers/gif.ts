@@ -59,7 +59,7 @@ function paletteFor(frames:readonly Uint32Array[]):{palette:RGB[];quantized:bool
   p.unshift(color(dominant[0]));
   while(p.length<256)p.push([0,0,0]);return {palette:p,quantized};
 }
-export function encodeGif(frames:Iterable<Uint32Array>,width:number,height:number,delay:number|readonly number[]=12):Uint8Array{
+export function encodeGif(frames:Iterable<Uint32Array>,width:number,height:number,delay:number|readonly number[]=12):Uint8Array<ArrayBuffer>{
   if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>65535||height>65535||width*height>262144)throw new Error('Invalid GIF dimensions or delay');
   const rasters:Uint32Array[]=[];
   for(const frame of frames){

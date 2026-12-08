@@ -36,7 +36,7 @@ export interface RenderOptions {
   params?: Readonly<Record<string,ParameterValue>>;
 }
 export interface RenderContext { options: RenderOptions; provider?: DataProvider }
-export interface RenderResult { contentType: string; body: Uint8Array | string }
+export interface RenderResult { contentType: string; body: Uint8Array<ArrayBuffer> | string }
 export interface Component {
   readonly id: string;
   readonly title: string;

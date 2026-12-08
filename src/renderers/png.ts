@@ -1,6 +1,6 @@
 // Minimal RGBA PNG writer, shared by Node and Workers.
 const signature = Uint8Array.of(137,80,78,71,13,10,26,10);
-function concat(parts: readonly Uint8Array[]): Uint8Array {
+function concat(parts: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(parts.reduce((n,p)=>n+p.length,0));
   let offset=0; for(const p of parts){out.set(p,offset);offset+=p.length;} return out;
 }
@@ -12,7 +12,7 @@ function chunk(type:string,data:Uint8Array):Uint8Array {
   const payload=concat([new TextEncoder().encode(type),data]);
   return concat([u32(data.length),payload,u32(crc32(payload))]);
 }
-export async function encodePng(pixels:Uint32Array,width:number,height:number):Promise<Uint8Array>{
+export async function encodePng(pixels:Uint32Array,width:number,height:number):Promise<Uint8Array<ArrayBuffer>>{
   if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width*height>262144||pixels.length!==width*height)throw new Error('Invalid raster');
   const raw=new Uint8Array(height*(width*4+1));
   for(let y=0;y<height;y++)for(let x=0;x<width;x++){
