@@ -41,7 +41,7 @@ export function createWorker(dependencies:WorkerDependencies={}){
       if(cached&&isImageResponse(cached,resolved.options.format)&&!/(?:no-store|private)/i.test(cached.headers.get('cache-control')??''))return conditionalResponse(request,cached);
     }catch{/* Cache lookup failure is a miss. */}
     // Default pre-rendered assets are cheap even when custom rendering is enabled.
-    const dynamic=resolved.component.execution!=='pre-rendered'||runtime.allowPixelRender;
+    const dynamic=resolved.component.execution!=='pre-rendered'||!resolved.asset||!runtime.assets;
     if(dynamic){
       if(!env.RENDER_LIMITER)return conditionalResponse(request,imageError('Render rate limiter is unavailable',503,60));
       try{

@@ -43,9 +43,9 @@ test('GitHub provider separates calendar and public repository pagination',async
       return Response.json({data:{user:{login:'Test',contributionsCollection:{contributionCalendar:{totalContributions:3,weeks:[{contributionDays:[{date:'2026-01-01',contributionCount:3,contributionLevel:'FOURTH_QUARTILE'}]}]}}}}});
     }
     assert.match(body.query,/privacy:PUBLIC/);
-    if(!body.variables.cursor){overviewCalls++;return Response.json({data:{user:{login:'Test',followers:{totalCount:4},repositories:{totalCount:2,nodes:[{stargazerCount:2,isFork:false,primaryLanguage:{name:'TypeScript',color:'#3178c6'}}],pageInfo:{hasNextPage:true,endCursor:'next'}}}}});}
+    if(!body.variables.cursor){overviewCalls++;return Response.json({data:{user:{login:'Test',followers:{totalCount:4},repositories:{totalCount:2,nodes:[{id:'repo-1',stargazerCount:2,isFork:false,primaryLanguage:{name:'TypeScript',color:'#3178c6'}}],pageInfo:{hasNextPage:true,endCursor:'next'}}}}});}
     pageCalls++;assert.equal(body.variables.cursor,'next');
-    return Response.json({data:{user:{repositories:{totalCount:2,nodes:[{stargazerCount:5,isFork:true,primaryLanguage:{name:'Rust',color:'#dea584'}}],pageInfo:{hasNextPage:false,endCursor:null}}}}});
+    return Response.json({data:{user:{repositories:{totalCount:2,nodes:[{id:'repo-2',stargazerCount:5,isFork:true,primaryLanguage:{name:'Rust',color:'#dea584'}}],pageInfo:{hasNextPage:false,endCursor:null}}}}});
   };
   const provider=cachedProvider(githubProvider('test-token',mock));
   const cal=await provider.calendar!('Test');

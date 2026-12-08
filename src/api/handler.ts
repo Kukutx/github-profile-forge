@@ -57,7 +57,7 @@ function imageHeaders(contentType:string,ttl:number):Headers{
 export async function renderImage(resolved:ImageRequest,runtime:Runtime):Promise<Response>{
   const {component,options,asset,key}=resolved,contentType=options.format==='svg'?'image/svg+xml':'image/'+options.format;
   try{
-    if(component.execution==='pre-rendered'&&!runtime.allowPixelRender){
+    if(component.execution==='pre-rendered'&&asset&&runtime.assets){
       const response=await runtime.assets!.fetch(new Request(new URL(asset!,key.origin)));
       if(!response.ok)throw new GitHubError('Pre-rendered asset missing; run npm run build:assets',503);
       if(!isImageResponse(response,options.format))throw new GitHubError('Pre-rendered asset has an unexpected content type',502);
