@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registry,Registry,optionsFrom } from '../src/index.ts';
+import { streaks,contributionLevel } from '../src/core/statistics.ts';
+import { escapeXml } from '../src/renderers/svg.ts';
+import { githubProvider,cachedProvider } from '../src/providers/github.ts';
+import { handle } from '../src/api/handler.ts';
+import type { DataProvider,ProfileData } from '../src/core/types.ts';
+const sample:ProfileData={login:'Test',total:7,days:[{date:'2026-01-01',count:1},{date:'2026-01-02',count:2},{date:'2026-01-03',count:0},{date:'2026-01-04',count:4}],followers:4,repositories:5,stars:12};
+const provider:DataProvider={profile:async()=>sample};
+test('registry and validated options',async()=>{
+  assert.equal(registry.list().length,5);
+  assert.throws(()=>optionsFrom(new URLSearchParams('username=<script>')));
+  assert.throws(()=>optionsFrom(new URLSearchParams('frames=49')));
+  assert.throws(()=>optionsFrom(new URLSearchParams('theme=unknown')));
+  assert.throws(()=>new Registry().register(registry.get('stats')!).register(registry.get('stats')!));
+  await assert.rejects(registry.render('stats',{options:optionsFrom(new URLSearchParams())}));
+  assert.equal(escapeXml('<x>&"'), '&lt;x&gt;&amp;&quot;');
+});
+test('streak handles gaps, yesterday grace, and UTC month boundaries',()=>{
+  assert.deepEqual(streaks(sample.days,'2026-01-05'),{current:1,longest:2});
+  assert.deepEqual(streaks(sample.days,'2026-01-07'),{current:0,longest:2});
+  assert.deepEqual(streaks([{date:'2026-01-31',count:1},{date:'2026-02-01',count:1}],'2026-02-01'),{current:2,longest:2});
+  assert.equal(contributionLevel(0,10),0);assert.equal(contributionLevel(10,10),4);
+});
+test('cards render with a real provider contract and XML-escaped values',async()=>{
+  const mock:DataProvider={profile:async()=>({...sample,login:'<bad>&'})};
+  for(const id of ['stats','streak','heatmap','activity']){
+    const result=await registry.render(id,{options:optionsFrom(new URLSearchParams('username=Test&theme=dark')),provider:mock});
+    assert.equal(result.contentType,'image/svg+xml');assert.equal(typeof result.body,'string');
+    assert.match(result.body as string,/^<svg /);assert.doesNotMatch(result.body as string,/<bad>/);
+    assert.match(result.body as string,/&lt;bad&gt;&amp;/);
+  }
+});
+test('GitHub provider requests public repositories and follows pagination',async()=>{
+  let calls=0;
+  const mock:typeof fetch=async(_input,init)=>{
+    calls++;const body=JSON.parse(String(init?.body));
+    assert.match(body.query,/privacy:PUBLIC/);assert.equal(body.variables.login,'Test');
+    if(calls===1)return Response.json({data:{user:{login:'Test',followers:{totalCount:4},repositories:{totalCount:2,nodes:[{stargazerCount:2}],pageInfo:{hasNextPage:true,endCursor:'next'}},contributionsCollection:{contributionCalendar:{totalContributions:3,weeks:[{contributionDays:[{date:'2026-01-01',contributionCount:3}]}]}}}}});
+    assert.equal(body.variables.cursor,'next');
+    return Response.json({data:{user:{repositories:{totalCount:2,nodes:[{stargazerCount:5}],pageInfo:{hasNextPage:false,endCursor:null}}}}});
+  };
+  const p=await githubProvider('test-token',mock).profile('Test');
+  assert.equal(p.stars,7);assert.equal(p.total,3);assert.equal(p.days[0].count,3);assert.equal(calls,2);
+});
+test('provider caches concurrent requests and does not cache failures',async()=>{
+  let calls=0;
+  const p=cachedProvider({profile:async()=>{calls++;return sample;}});
+  await Promise.all([p.profile('Test'),p.profile('test')]);assert.equal(calls,1);
+  let failed=0;const bad=cachedProvider({profile:async()=>{failed++;throw Error('fail');}});
+  await assert.rejects(bad.profile('x'));await assert.rejects(bad.profile('x'));assert.equal(failed,2);
+});
+test('HTTP gallery, metadata, cards, and validation',async()=>{
+  const req=(path:string)=>new Request('http://localhost'+path);
+  assert.equal((await handle(req('/'))).status,200);
+  assert.equal((await handle(req('/health'))).status,200);
+  assert.equal((await handle(req('/api/components'))).status,200);
+  assert.equal((await handle(req('/api/nope'))).status,404);
+  assert.equal((await handle(req('/api/stats?username=Test'))).status,503);
+  assert.equal((await handle(req('/api/stats'),{provider})).status,400);
+  const good=await handle(req('/api/stats?username=Test'),{provider});
+  assert.equal(good.status,200);assert.equal(good.headers.get('content-type'),'image/svg+xml');
+  assert.equal((await handle(req('/api/balote?seed=9'))).status,422);
+  const asset=await handle(req('/api/balote?format=gif'),{assets:{fetch:async r=>{assert.equal(new URL(r.url).pathname,'/generated/balote-light.gif');return new Response('asset');}}});
+  assert.equal(asset.status,200);assert.equal(asset.headers.get('content-type'),'image/gif');
+});

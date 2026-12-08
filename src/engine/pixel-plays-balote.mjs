@@ -699,7 +699,7 @@ function draw() {
 
   bake();
   newFrame();
-  let aim = 0;
+  let aim = 0, playerPlan = null;
   return {
     width: W, height: H,
     advance(seconds) {
@@ -709,11 +709,11 @@ function draw() {
         const dt = seconds / steps;
         if (G.phase === 'aim' && G.team === 0) {
           aim += dt;
-          const plan = G.ai || (G.ai = planAI());
+          const plan = playerPlan || (playerPlan = planAI());
           G.yaw = plan.yaw;
           G.power = plan.power * ease(clamp(aim / .65, 0, 1));
-          if (aim >= .95) { release(); aim = 0; G.ai = null; }
-        } else { aim = 0; if (G.team === 0) G.ai = null; }
+          if (aim >= .95) { release(); aim = 0; playerPlan = null; }
+        } else { aim = 0; playerPlan = null; }
         if (G.phase === 'frame-end' && G.timer > 1) newFrame();
         if (G.phase === 'over' && G.timer > 1) resetMatch();
         update(dt);
