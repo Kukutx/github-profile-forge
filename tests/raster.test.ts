@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inflateSync } from 'node:zlib';
+import { createLaundry } from '../src/engine/pixel-plays-laundry.mjs';
 import { createBalote } from '../src/engine/pixel-plays-balote.mjs';
 import { encodePng } from '../src/renderers/png.ts';
 import { encodeGif } from '../src/renderers/gif.ts';
@@ -58,4 +59,21 @@ test('Balote registry produces decodable PNG and GIF',async()=>{
   assert.equal(png.contentType,'image/png');assert.ok(png.body instanceof Uint8Array);assert.equal(png.body[0],137);
   const gif=await registry.render('balote',{options:optionsFrom(new URLSearchParams('format=gif&frames=2'))});
   assert.equal(gif.contentType,'image/gif');assert.ok(gif.body instanceof Uint8Array);assert.equal(decodeGif(gif.body).frames.length,2);
+});
+test('Laundry shares the headless renderer, remains deterministic and advances the original weather',()=>{
+  const a=createLaundry(2),b=createLaundry(2);
+  a.advance(1.5);b.advance(1.5);
+  const initial=a.render();assert.equal(initial.length,100800);assert.deepEqual(initial,b.render());
+  a.advance(30);const storm=a.render();assert.notDeepEqual(initial,storm);assert.ok(new Set(storm).size>50);assert.deepEqual(initial,b.render());
+});
+test('GIF palette preserves all colors if 256 or fewer across every frame',()=>{
+  const a=Uint32Array.of(0xffffffff,0xff0000ff),b=Uint32Array.of(0xff00ff00,0xffff0000);
+  const encoded=encodeGif([a,b],2,1),decoded=decodeGif(encoded);
+  const colors=decoded.frames.map(frame=>[...frame].map(i=>[...encoded.subarray(13+i*3,16+i*3)]));
+  assert.deepEqual(colors,[[[255,255,255],[255,0,0]],[[0,255,0],[0,0,255]]]);
+});
+test('dark SVG preserves real white scene pixels and omits the dark background',()=>{
+  const result=pixelSvg(Uint32Array.of(0xff17110d,0xffffffff),2,1,'test',true);
+  assert.match(result,/<path fill="#ffffff"/);
+  assert.doesNotMatch(result,/<path fill="#0d1117"/);
 });

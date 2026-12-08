@@ -31,6 +31,7 @@ export function resolveImage(url:URL,runtime:Runtime):ImageRequest|undefined{
     if(!runtime.provider)throw new GitHubError('GITHUB_TOKEN is not configured',503);
   }
   const asset=assetPath(component,options);
+  if(component.execution==='compute'&&!runtime.allowPixelRender)throw new GitHubError('Compute-heavy component is disabled on this deployment',422);
   if(component.execution==='pre-rendered'&&!runtime.allowPixelRender&&!asset)throw new GitHubError('Custom pixel rendering is disabled on this deployment',422);
   if(component.execution==='pre-rendered'&&!runtime.allowPixelRender&&!runtime.assets)throw new GitHubError('Pre-rendered asset binding is unavailable',503);
   const key=new URL(url.origin+url.pathname);

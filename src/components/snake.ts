@@ -3,12 +3,12 @@ import { calendarFor,calendarGrid,periodLabel,yearParameter } from '../core/cale
 import { card,escapeXml } from '../renderers/svg.ts';
 import { theme } from '../themes/index.ts';
 export const snake:Component={
-  id:'snake',title:'Contribution snake',description:'An animated snake traverses the actual contribution calendar in a continuous column-wise path.',category:'data',formats:['svg'],requiresProfile:true,parameters:{year:yearParameter,duration:{type:'integer',label:'Animation duration (seconds)',default:24,min:12,max:60},motion:{type:'boolean',label:'Animate',default:true}},revision:1,
+  id:'snake',title:'Contribution snake',description:'An animated snake traverses the actual contribution calendar in a continuous column-wise path.',category:'data',formats:['svg'],requiresProfile:true,dataNeeds:['calendar'],parameters:{year:yearParameter,duration:{type:'integer',label:'Animation duration (seconds)',default:24,min:12,max:60},motion:{type:'boolean',label:'Animate',default:true}},revision:1,
   async render(c){
     const p=await calendarFor(c),t=theme(c.options.theme),grid=calendarGrid(p.days),duration=Number(c.options.params?.duration??24),motion=c.options.params?.motion!==false,width=Math.max(690,36+grid.weeks*12);
     const cells=grid.cells.map(d=>({ ...d,x:18+d.week*12,y:42+d.weekday*12,step:d.week*7+(d.week%2?6-d.weekday:d.weekday)}));
     const steps=Math.max(1,grid.weeks*7),path:string[]=[];
-    for(let w=0;w<grid.weeks;w++)for(let row=0;row<7;row++)path.push((24+w*12)+' '+(48+(w%2?6-row:row)*12));
+    for(let w=0;w<grid.weeks;w++)for(let row=0;row<7;row++)path.push((23+w*12)+' '+(47+(w%2?6-row:row)*12));
     const staticCells=cells.map(d=>'<rect x="'+d.x+'" y="'+d.y+'" width="10" height="10" rx="2" fill="'+t.levels[d.level]+'"><title>'+escapeXml(d.date+': '+d.count)+'</title></rect>').join('');
     const animatedCells=cells.map(d=>{
       const at=Math.max(.0001,Math.min(.9999,(d.step+.5)/steps));

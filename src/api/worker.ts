@@ -20,7 +20,7 @@ export default {async fetch(request:Request,env:Env,ctx:Context):Promise<Respons
   let cached:Response|undefined;
   try{cached=cache?await cache.match(key):undefined;}catch{/* Cache failure must not break rendering. */}
   if(cached)return conditionalResponse(request,cached);
-  const expensive=resolved.component.requiresProfile||(resolved.component.execution==='pre-rendered'&&runtime.allowPixelRender);
+  const expensive=resolved.component.execution==='compute'||resolved.component.requiresProfile||(resolved.component.execution==='pre-rendered'&&runtime.allowPixelRender);
   if(expensive){
     if(!env.RENDER_LIMITER)return conditionalResponse(request,imageError('Render rate limiter is unavailable',503,60));
     try{

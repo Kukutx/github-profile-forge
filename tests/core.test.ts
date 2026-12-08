@@ -9,7 +9,7 @@ import type { DataProvider,ProfileData } from '../src/core/types.ts';
 const sample:ProfileData={login:'Test',total:7,days:[{date:'2026-01-01',count:1},{date:'2026-01-02',count:2},{date:'2026-01-03',count:0},{date:'2026-01-04',count:4}],followers:4,repositories:5,stars:12};
 const provider:DataProvider={profile:async()=>sample};
 test('registry and validated options',async()=>{
-  assert.equal(registry.list().length,5);
+  assert.equal(registry.list().length,9);
   assert.throws(()=>optionsFrom(new URLSearchParams('username=<script>')));
   assert.throws(()=>optionsFrom(new URLSearchParams('frames=49')));
   assert.throws(()=>optionsFrom(new URLSearchParams('theme=unknown')));
@@ -32,17 +32,27 @@ test('cards render with a real provider contract and XML-escaped values',async()
     assert.match(result.body as string,/&lt;bad&gt;&amp;/);
   }
 });
-test('GitHub provider requests public repositories and follows pagination',async()=>{
-  let calls=0;
+test('GitHub provider separates calendar and public repository pagination',async()=>{
+  let calendarCalls=0,overviewCalls=0,pageCalls=0;
   const mock:typeof fetch=async(_input,init)=>{
-    calls++;const body=JSON.parse(String(init?.body));
-    assert.match(body.query,/privacy:PUBLIC/);assert.equal(body.variables.login,'Test');
-    if(calls===1)return Response.json({data:{user:{login:'Test',followers:{totalCount:4},repositories:{totalCount:2,nodes:[{stargazerCount:2}],pageInfo:{hasNextPage:true,endCursor:'next'}},contributionsCollection:{contributionCalendar:{totalContributions:3,weeks:[{contributionDays:[{date:'2026-01-01',contributionCount:3}]}]}}}}});
-    assert.equal(body.variables.cursor,'next');
-    return Response.json({data:{user:{repositories:{totalCount:2,nodes:[{stargazerCount:5}],pageInfo:{hasNextPage:false,endCursor:null}}}}});
+    const body=JSON.parse(String(init?.body));
+    assert.equal(body.variables.login,'test');
+    if(body.query.includes('contributionsCollection')){
+      calendarCalls++;
+      assert.match(body.query,/contributionLevel/);
+      return Response.json({data:{user:{login:'Test',contributionsCollection:{contributionCalendar:{totalContributions:3,weeks:[{contributionDays:[{date:'2026-01-01',contributionCount:3,contributionLevel:'FOURTH_QUARTILE'}]}]}}}}});
+    }
+    assert.match(body.query,/privacy:PUBLIC/);
+    if(!body.variables.cursor){overviewCalls++;return Response.json({data:{user:{login:'Test',followers:{totalCount:4},repositories:{totalCount:2,nodes:[{stargazerCount:2,isFork:false,primaryLanguage:{name:'TypeScript',color:'#3178c6'}}],pageInfo:{hasNextPage:true,endCursor:'next'}}}}});}
+    pageCalls++;assert.equal(body.variables.cursor,'next');
+    return Response.json({data:{user:{repositories:{totalCount:2,nodes:[{stargazerCount:5,isFork:true,primaryLanguage:{name:'Rust',color:'#dea584'}}],pageInfo:{hasNextPage:false,endCursor:null}}}}});
   };
-  const p=await githubProvider('test-token',mock).profile('Test');
-  assert.equal(p.stars,7);assert.equal(p.total,3);assert.equal(p.days[0].count,3);assert.equal(calls,2);
+  const provider=cachedProvider(githubProvider('test-token',mock));
+  const cal=await provider.calendar!('Test');
+  assert.equal(cal.total,3);assert.equal(cal.days[0].level,4);assert.equal(overviewCalls,0);
+  const p=await provider.profile('Test');
+  assert.equal(p.stars,7);assert.equal(p.total,3);assert.deepEqual(p.languages,[{name:'TypeScript',repositories:1,color:'#3178c6'}]);
+  assert.equal(calendarCalls,1);assert.equal(overviewCalls,1);assert.equal(pageCalls,1);
 });
 test('provider caches concurrent requests and does not cache failures',async()=>{
   let calls=0;

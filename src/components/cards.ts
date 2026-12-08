@@ -7,11 +7,11 @@ const num=(n:number)=>n.toLocaleString('en-US');
 const text=(x:number,y:number,value:string,size=14,extra='')=>'<text x="'+x+'" y="'+y+'" font-size="'+size+'" '+extra+'>'+escapeXml(value)+'</text>';
 const svgResult=(body:string)=>({contentType:'image/svg+xml',body});
 function calendarCard(id:string,title:string,description:string,draw:(p:CalendarData,c:RenderContext)=>string):Component{
-  return {id,title,description,category:'data',formats:['svg'],requiresProfile:true,parameters:{year:yearParameter},revision:2,
+  return {id,title,description,category:'data',formats:['svg'],requiresProfile:true,dataNeeds:['calendar'],parameters:{year:yearParameter},revision:2,
     async render(c){return svgResult(draw(await calendarFor(c),c));}};
 }
 function overviewFor(c:RenderContext):Promise<OverviewData>{const provider=c.provider!;return provider.overview?provider.overview(c.options.username!):provider.profile(c.options.username!);}
-export const stats:Component={id:'stats',title:'GitHub statistics',description:'Contributions, public repository count, repository stars and followers.',category:'data',formats:['svg'],requiresProfile:true,parameters:{year:yearParameter},revision:2,
+export const stats:Component={id:'stats',title:'GitHub statistics',description:'Contributions, public repository count, repository stars and followers.',category:'data',formats:['svg'],requiresProfile:true,dataNeeds:['calendar','overview'],parameters:{year:yearParameter},revision:2,
   async render(c){
     const p:ProfileData=requestedYear(c)===undefined&&!c.provider!.overview?await c.provider!.profile(c.options.username!):{...(await overviewFor(c)),...(await calendarFor(c))};
     const t=theme(c.options.theme),metrics=[['Contributions ('+periodLabel(p)+')',p.total],['Public repositories',p.repositories],['Stars on public repositories',p.stars],['Followers',p.followers]] as const;
@@ -34,7 +34,7 @@ export const activity=calendarCard('activity','Weekly contribution activity','We
   const bars=grid.totals.map((n,i)=>'<rect x="'+(18+i*12)+'" y="'+(120-n/max*76)+'" width="9" height="'+(n/max*76)+'" rx="1" fill="'+t.accent+'"><title>'+num(n)+' contributions</title></rect>').join('');
   return card(width,152,p.login+' weekly contribution activity',c.options.theme,text(18,26,p.login+' · Weekly activity',15,'font-weight="600"')+'<path d="M18 120H'+(width-18)+'" stroke="'+t.border+'"/>'+(bars||text(18,84,'No contribution days available',13,'fill="'+t.muted+'"'))+text(18,140,periodLabel(p),11,'fill="'+t.muted+'"'));
 });
-export const languages:Component={id:'languages',title:'Primary languages',description:'Repository-count distribution by primary language; excludes forks and unclassified repositories.',category:'data',formats:['svg'],requiresProfile:true,parameters:{limit:{type:'integer',label:'Maximum languages',default:6,min:3,max:10}},revision:1,
+export const languages:Component={id:'languages',title:'Primary languages',description:'Repository-count distribution by primary language; excludes forks and unclassified repositories.',category:'data',formats:['svg'],requiresProfile:true,dataNeeds:['overview'],parameters:{limit:{type:'integer',label:'Maximum languages',default:6,min:3,max:10}},revision:1,
   async render(c){
     const p=await overviewFor(c),t=theme(c.options.theme),all=p.languages;
     if(!all)throw new Error('Provider does not support language data');
