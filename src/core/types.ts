@@ -1,30 +1,48 @@
 export type Format = 'svg' | 'png' | 'gif';
+export const formats = ['svg','png','gif'] as const;
 export type ThemeName = 'light' | 'dark';
-export interface ContributionDay { date: string; count: number }
-export interface ProfileData {
-  login: string;
-  total: number;
-  days: readonly ContributionDay[];
+export const themeNames = ['light','dark'] as const;
+export interface ContributionDay { date: string; count: number; level?: 0|1|2|3|4 }
+export interface CalendarData { login:string; total:number; days: readonly ContributionDay[] }
+export interface LanguageCount { name:string; repositories:number; color?:string }
+export interface ProfileData extends CalendarData {
   followers: number;
   repositories: number;
   stars: number;
+  languages?: readonly LanguageCount[];
 }
 export interface DataProvider {
   profile(username: string): Promise<ProfileData>;
+  calendar?(username: string): Promise<CalendarData>;
 }
+export type ParameterValue = string|number|boolean;
+export type ParameterSpec =
+  | {type:'integer'; label:string; default:number; min:number; max:number}
+  | {type:'enum'; label:string; default:string; values:readonly string[]}
+  | {type:'boolean'; label:string; default:boolean}
+  | {type:'string'; label:string; default:string; maxLength:number; pattern?:string};
 export interface RenderOptions {
   username?: string;
   theme: ThemeName;
   format: Format;
   seed: number;
   frames: number;
+  params?: Readonly<Record<string,ParameterValue>>;
 }
 export interface RenderContext { options: RenderOptions; provider?: DataProvider }
 export interface RenderResult { contentType: string; body: Uint8Array | string }
 export interface Component {
   readonly id: string;
   readonly title: string;
+  readonly description?:string;
+  readonly category?:'pixel'|'data'|'decoration';
   readonly formats: readonly Format[];
+  readonly defaultFormat?:Format;
+  readonly previewFormat?:Format;
   readonly requiresProfile: boolean;
+  readonly parameters?:Readonly<Record<string,ParameterSpec>>;
+  readonly execution?:'dynamic'|'pre-rendered';
+  readonly dimensions?:{width:number;height:number};
+  readonly revision?:number;
   render(context: RenderContext): Promise<RenderResult> | RenderResult;
 }

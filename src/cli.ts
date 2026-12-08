@@ -1,19 +1,25 @@
 import { mkdir,writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { parseArgs } from 'node:util';
-import { registry,optionsFrom,githubProvider } from './index.ts';
-const {positionals,values}=parseArgs({allowPositionals:true,options:{username:{type:'string'},theme:{type:'string'},format:{type:'string'},seed:{type:'string'},frames:{type:'string'},out:{type:'string'},help:{type:'boolean'}}});
-if(values.help||positionals.length===0){
-  console.log('Usage: npm run generate -- <component> --format png|gif|svg --out file [--username login] [--theme light|dark] [--seed 1] [--frames 32]\nComponents: '+registry.list().map(c=>c.id).join(', '));
+import { registry,componentOptions,githubProvider } from './index.ts';
+const [id,...argv]=process.argv.slice(2);
+if(!id||id==='--help'||id==='--list'){
+  console.log('Usage: npm run generate -- <component> --format png|gif|svg --out file [component parameters]');
+  console.log(registry.list().map(c=>c.id+' ['+c.formats.join(', ')+'] — '+c.title).join('\n'));
 }else{
-  const id=positionals[0],component=registry.get(id);
+  const component=registry.get(id);
   if(!component)throw new Error('Unknown component: '+id);
-  const params=new URLSearchParams();
-  for(const key of ['username','theme','format','seed','frames'] as const)if(values[key]!==undefined)params.set(key,values[key]!);
-  const options=optionsFrom(params,component.formats[0]);
-  const out=values.out??'output/'+id+'.'+options.format;
-  const provider=component.requiresProfile?githubProvider(process.env.GITHUB_TOKEN??''):undefined;
-  const result=await registry.render(id,{options,provider});
-  await mkdir(dirname(out),{recursive:true});await writeFile(out,result.body);
-  console.log('Wrote '+out+' ('+result.contentType+')');
+  const keys=['theme','format',...(component.requiresProfile?['username']:[]),...Object.keys(component.parameters??{})];
+  const {values}=parseArgs({args:argv,options:{...Object.fromEntries(keys.map(key=>[key,{type:'string' as const}])),out:{type:'string'},help:{type:'boolean'}}});
+  if(values.help){
+    console.log(JSON.stringify({id,formats:component.formats,requiresProfile:component.requiresProfile,parameters:component.parameters??{}},null,2));
+  }else{
+    const params=new URLSearchParams();
+    for(const key of keys)if(typeof values[key]==='string')params.set(key,values[key] as string);
+    const options=componentOptions(component,params),out=String(values.out??'output/'+id+'.'+options.format);
+    const provider=component.requiresProfile?githubProvider(process.env.GITHUB_TOKEN??''):undefined;
+    const result=await registry.render(id,{options,provider});
+    await mkdir(dirname(out),{recursive:true});await writeFile(out,result.body);
+    console.log('Wrote '+out+' ('+result.contentType+')');
+  }
 }
