@@ -12,7 +12,8 @@ export function memoizeValue<T>(load:(key:string)=>Promise<T>,options:CacheOptio
   const {ttl=900000,max=128,maxPending=16,coalesce=true,clone=false,now=Date.now,busy=()=>new Error('Concurrent load limit exceeded')}=options;
   if(!Number.isFinite(ttl)||ttl<=0||!Number.isSafeInteger(max)||max<1||!Number.isSafeInteger(maxPending)||maxPending<1)throw new Error('Invalid cache configuration');
   const values=new Map<string,{expires:number;value:T}>(),pending=new Map<string,Promise<T>>();
-  let active=0;
+  let active=0,sequence=0;
+  const generations=new Map<string,{latest:number;active:number}>();
   const copy=(value:T):T=>clone?structuredClone(value):value;
   return async key=>{
     const hit=values.get(key);
@@ -22,14 +23,18 @@ export function memoizeValue<T>(load:(key:string)=>Promise<T>,options:CacheOptio
     if(existing)return copy(await existing);
     if(active>=maxPending)throw busy();
     active++;
+    const generation=generations.get(key)??{latest:0,active:0};
+    const ticket=++sequence;generation.latest=ticket;generation.active++;generations.set(key,generation);
     const task=Promise.resolve().then(()=>load(key)).then(value=>{
       const snapshot=copy(value);
-      values.delete(key);values.set(key,{expires:now()+ttl,value:snapshot});
-      while(values.size>max)values.delete(values.keys().next().value!);
+      if(generation.latest===ticket){
+        values.delete(key);values.set(key,{expires:now()+ttl,value:snapshot});
+        while(values.size>max)values.delete(values.keys().next().value!);
+      }
       return snapshot;
     });
     if(coalesce)pending.set(key,task);
     try{return copy(await task);}
-    finally{active--;if(coalesce&&pending.get(key)===task)pending.delete(key);}
+    finally{active--;generation.active--;if(!generation.active)generations.delete(key);if(coalesce&&pending.get(key)===task)pending.delete(key);}
   };
 }
