@@ -7,6 +7,7 @@ import {
   canonicalParams,
   assetPath,
   definePixelComponent,
+  InputError,
 } from '../src/index.ts';
 import { handle, resolveImage } from '../src/api/handler.ts';
 import worker from '../src/api/worker.ts';
@@ -62,7 +63,29 @@ test('registry-driven API accepts a new component without routing edits', async 
   assert.match(await a.text(), />8<\/text>/);
   assert.equal((await handle(req('/api/example?value=11'), { registry: r })).status, 400);
   assert.equal((await handle(req('/api/example?value=8&value=9'), { registry: r })).status, 400);
-  assert.equal((await handle(req('/api/example?unused=1'), { registry: r })).status, 400);
+  // Unknown names (cache busters, parameters copied from other tools) are ignored and stay out of the key.
+  for (const extra of ['unused=1', 'v=2', '__proto__=x', 'constructor=x', 'v=1&v=2']) {
+    const res = await handle(req(`/api/example?value=8&${extra}`), { registry: r });
+    assert.equal(res.status, 200, extra);
+    assert.equal(res.headers.get('etag'), a.headers.get('etag'), extra);
+  }
+  const plain = resolveImage(new URL(req('/api/example?value=8').url), { registry: r })!;
+  const busted = resolveImage(new URL(req('/api/example?value=8&v=2').url), { registry: r })!;
+  assert.equal(busted.key.toString(), plain.key.toString());
+});
+test('GIF-only parameters are ignored for PNG and SVG and stay out of the key', () => {
+  const c = registry.get('balote')!;
+  for (const format of ['png', 'svg']) {
+    const plain = componentOptions(c, new URLSearchParams(`format=${format}`));
+    const extra = componentOptions(c, new URLSearchParams(`format=${format}&frames=10&fps=12`));
+    assert.equal(canonicalParams(c, extra).toString(), canonicalParams(c, plain).toString());
+    assert.equal(assetPath(c, extra), assetPath(c, plain));
+  }
+  // Invalid values still fail for GIF, where the parameters apply.
+  assert.throws(() => componentOptions(c, new URLSearchParams('format=gif&frames=1')), InputError);
+  const gif = componentOptions(c, new URLSearchParams('format=gif&frames=10'));
+  assert.equal(gif.frames, 10);
+  assert.equal(canonicalParams(c, gif).get('frames'), '10');
 });
 test('cache key normalizes defaults, order, case and integer syntax', () => {
   const a = resolveImage(new URL(req('/api/heatmap?username=Test').url), { provider })!;

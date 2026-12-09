@@ -33,6 +33,11 @@ interface RepositoryPage {
 interface CalendarUser {
   login: string;
   contributionsCollection: {
+    totalCommitContributions?: number;
+    totalPullRequestContributions?: number;
+    totalIssueContributions?: number;
+    totalPullRequestReviewContributions?: number;
+    restrictedContributionsCount?: number;
     contributionCalendar: {
       totalContributions: number;
       weeks: {
@@ -43,10 +48,11 @@ interface CalendarUser {
 }
 const repositoryFields =
   'totalCount nodes{id stargazerCount isFork primaryLanguage{name color}} pageInfo{hasNextPage endCursor}';
-const calendarQuery =
-  'query($login:String!,$from:DateTime,$to:DateTime){user(login:$login){login contributionsCollection(from:$from,to:$to){contributionCalendar{totalContributions weeks{contributionDays{date contributionCount contributionLevel}}}}}}';
-const rollingCalendarQuery =
-  'query($login:String!){user(login:$login){login contributionsCollection{contributionCalendar{totalContributions weeks{contributionDays{date contributionCount contributionLevel}}}}}}';
+// Totals by kind are scalar fields of the same collection, so they cost no extra request.
+const collectionFields =
+  'totalCommitContributions totalPullRequestContributions totalIssueContributions totalPullRequestReviewContributions restrictedContributionsCount contributionCalendar{totalContributions weeks{contributionDays{date contributionCount contributionLevel}}}';
+const calendarQuery = `query($login:String!,$from:DateTime,$to:DateTime){user(login:$login){login contributionsCollection(from:$from,to:$to){${collectionFields}}}}`;
+const rollingCalendarQuery = `query($login:String!){user(login:$login){login contributionsCollection{${collectionFields}}}}`;
 const overviewQuery =
   'query($login:String!){user(login:$login){login followers{totalCount} repositories(first:100,ownerAffiliations:[OWNER],privacy:PUBLIC){' +
   repositoryFields +
@@ -108,7 +114,51 @@ export function normalizeCalendar(user: CalendarUser, year?: number): CalendarDa
     throw new GitHubError('Contribution calendar exceeds annual range');
   const total = count(c.totalContributions);
   if (computed !== total) throw new GitHubError('Contribution total does not match daily counts');
-  return { login: user.login, total, days, year };
+  const collection = user.contributionsCollection;
+  const kinds = [
+    collection.totalCommitContributions,
+    collection.totalPullRequestContributions,
+    collection.totalIssueContributions,
+    collection.totalPullRequestReviewContributions,
+    collection.restrictedContributionsCount,
+  ];
+  // Totals by kind are optional (older responses and test doubles omit them), but all or none.
+  if (kinds.every((n) => n === undefined)) return { login: user.login, total, days, year };
+  const [commits, pullRequests, issues, reviews, restricted] = kinds.map(count);
+  return {
+    login: user.login,
+    total,
+    days,
+    year,
+    summary: { commits, pullRequests, issues, reviews, private: restricted },
+  };
+}
+/**
+ * Seconds to wait after a rate-limit response: Retry-After when given, otherwise the time until the
+ * reported reset when the quota is spent, otherwise a minute. Bounded to 1 s – 1 h.
+ */
+export function retryAfter(headers: Headers, now = Date.now()): number {
+  const bounded = (n: number) => Math.min(3600, Math.max(1, Math.ceil(n)));
+  // Retry-After is either whole seconds or an HTTP date.
+  const raw = headers.get('retry-after')?.trim();
+  if (raw) {
+    const seconds = /^\d+$/.test(raw) ? Number(raw) : (Date.parse(raw) - now) / 1000;
+    if (Number.isFinite(seconds) && seconds > 0) return bounded(seconds);
+  }
+  const reset = Number(headers.get('x-ratelimit-reset'));
+  if (headers.get('x-ratelimit-remaining') === '0' && Number.isFinite(reset) && reset * 1000 > now)
+    return bounded(reset - now / 1000);
+  return 60;
+}
+async function rateLimited(response: Response): Promise<boolean> {
+  if (response.headers.has('retry-after') || response.headers.get('x-ratelimit-remaining') === '0')
+    return true;
+  try {
+    const body = (await readBoundedJson(response, 65536)) as { message?: unknown } | null;
+    return /rate limit/i.test(String(body?.message ?? ''));
+  } catch {
+    return false;
+  }
 }
 export function githubProvider(token: string, fetcher: typeof fetch = fetch): DataProvider {
   if (!token) throw new GitHubError('GITHUB_TOKEN is not configured', 503);
@@ -136,13 +186,16 @@ export function githubProvider(token: string, fetcher: typeof fetch = fetch): Da
       throw new GitHubError('GitHub API request failed or timed out', 503, 60);
     }
     if (!response.ok) {
-      const limited = response.status === 429 || response.status === 403;
-      const retry = Number(response.headers.get('retry-after'));
-      throw new GitHubError(
-        'GitHub API unavailable',
-        limited ? 503 : 502,
-        limited ? (Number.isFinite(retry) && retry > 0 ? Math.min(3600, retry) : 60) : undefined,
-      );
+      // A rejected token does not recover on retry: say so, so the operator can replace it.
+      if (response.status === 401)
+        throw new GitHubError('GitHub rejected the server token; GITHUB_TOKEN needs replacing', 503, 3600);
+      // GitHub answers rate limits with 429, or with 403 plus a rate-limit header or message; any other
+      // 403 is a refusal that waiting does not fix.
+      if (response.status === 403 && !(await rateLimited(response)))
+        throw new GitHubError('GitHub refused the request (403); check GITHUB_TOKEN', 503, 3600);
+      if (response.status === 429 || response.status === 403)
+        throw new GitHubError('GitHub API rate limited; try again later', 503, retryAfter(response.headers));
+      throw new GitHubError('GitHub API unavailable', 502);
     }
     if ((response.headers.get('x-oauth-scopes') ?? '').split(',').some((scope) => scope.trim() === 'repo'))
       throw new GitHubError('Use a token without private repository access', 503);
@@ -207,10 +260,12 @@ export function githubProvider(token: string, fetcher: typeof fetch = fetch): Da
         !page ||
         !Array.isArray(page.nodes) ||
         page.nodes.length > 100 ||
-        count(page.totalCount) !== total ||
         typeof page.pageInfo?.hasNextPage !== 'boolean'
       )
         throw new GitHubError('Invalid repository page');
+      // A repository created or removed between pages changes the count: a retry will be consistent.
+      if (count(page.totalCount) !== total)
+        throw new GitHubError('Public repository data changed during pagination; retry later', 503, 60);
       for (const r of page.nodes) {
         if (
           !r ||
@@ -322,6 +377,19 @@ export function cachedProvider(
   return {
     calendar,
     overview,
+    ready(needs, username, year) {
+      if (!isUsername(username)) return false;
+      const login = username.toLowerCase();
+      return needs.every((need) =>
+        need === 'calendar'
+          ? calendars
+            ? calendars.has(`${login}:${year ?? 'rolling'}`)
+            : year === undefined && profiles.has(login)
+          : overviews
+            ? overviews.has(login)
+            : profiles.has(login),
+      );
+    },
     profile:
       calendar && overview
         ? async (username): Promise<ProfileData> => {

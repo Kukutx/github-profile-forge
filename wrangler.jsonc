@@ -9,6 +9,7 @@
   "vars": {
     "ALLOW_PIXEL_RENDER": "0",
     "PROFILE_ALLOWLIST": "",
+    "DEFAULT_USERNAME": "Kukutx",
     "CACHE_NAMESPACE": "default"
   },
   "observability": {

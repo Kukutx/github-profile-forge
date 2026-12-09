@@ -202,7 +202,7 @@ test('GIF supports cumulative timing, bounded high-color histograms, and explici
   const noisy = Uint32Array.from({ length: 65536 }, (_, i) => (0xff000000 | ((i * 2654435761) >>> 8)) >>> 0);
   const bytes = encodeGif([noisy, noisy], 256, 256, [12, 13]);
   assert.equal(decodeGif(bytes).frames.length, 2);
-  assert.throws(() => encodeGif([Uint32Array.of(0x00112233)], 1, 1), /opaque background/);
+  assert.throws(() => encodeGif([Uint32Array.of(0x00112233)], 1, 1), /must be opaque/);
   assert.throws(() => encodeGif([Uint32Array.of(0xffffffff)], 1, 1, [1, 2]), /frame delay/);
 });
 test('raster adapter composites partial alpha consistently and SVG preserves direct alpha', async () => {

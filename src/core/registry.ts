@@ -1,7 +1,14 @@
 import { InputError, componentOptions, canonicalParams, MAX_PARAMETERS, parseValue } from './options.ts';
 import { formats } from './types.ts';
 import { renderProvider } from './data.ts';
-import type { Component, RenderContext, RenderResult, ParameterSpec, DataSource } from './types.ts';
+import type {
+  Component,
+  RenderOptions,
+  ResolvedOptions,
+  RenderResult,
+  ParameterSpec,
+  DataSource,
+} from './types.ts';
 const reserved = new Set([
   'username',
   'theme',
@@ -18,14 +25,21 @@ const reserved = new Set([
 const policies = new Set(['dynamic', 'pre-rendered', 'compute']);
 const capabilities = new Set(['calendar', 'overview']);
 const reservedIds = new Set(['components', 'manifest']);
+const groups = new Set(['content', 'style']);
 function validateSpec(key: string, spec: ParameterSpec) {
   if (
     !spec ||
     typeof spec !== 'object' ||
-    !['integer', 'enum', 'boolean', 'string'].includes(spec.type) ||
+    !['integer', 'enum', 'boolean', 'string', 'color', 'set'].includes(spec.type) ||
     typeof spec.label !== 'string' ||
     !spec.label.trim() ||
-    spec.label.length > 120
+    spec.label.length > 120 ||
+    (spec.group !== undefined && !groups.has(spec.group)) ||
+    (spec.formats !== undefined &&
+      (!Array.isArray(spec.formats) ||
+        !spec.formats.length ||
+        spec.formats.some((f) => !formats.includes(f)) ||
+        new Set(spec.formats).size !== spec.formats.length))
   )
     throw new Error(`Invalid parameter schema: ${key}`);
   if (
@@ -44,7 +58,8 @@ function validateSpec(key: string, spec: ParameterSpec) {
       spec.values.length > 64 ||
       spec.values.some((v) => typeof v !== 'string' || v.length > 120) ||
       !spec.values.includes(spec.default) ||
-      new Set(spec.values).size !== spec.values.length)
+      // Requests match choices in any case, so two values may not differ only in case.
+      new Set(spec.values.map((v) => v.toLowerCase())).size !== spec.values.length)
   )
     throw new Error(`Invalid enum schema: ${key}`);
   if (spec.type === 'boolean' && typeof spec.default !== 'boolean')
@@ -62,10 +77,34 @@ function validateSpec(key: string, spec: ParameterSpec) {
           !new RegExp(spec.pattern, 'u').test(spec.default))))
   )
     throw new Error(`Invalid string schema: ${key}`);
-  parseValue(key, spec, String(spec.default));
+  if (spec.type === 'color' && typeof spec.default !== 'string')
+    throw new Error(`Invalid color schema: ${key}`);
+  if (
+    spec.type === 'set' &&
+    (!Array.isArray(spec.values) ||
+      !spec.values.length ||
+      spec.values.length > 32 ||
+      spec.values.some((v) => typeof v !== 'string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(v)) ||
+      new Set(spec.values).size !== spec.values.length ||
+      typeof spec.default !== 'string')
+  )
+    throw new Error(`Invalid set schema: ${key}`);
+  // Defaults must already be in normalized form, so an omitted and an explicit default share a cache key.
+  if (parseValue(key, spec, String(spec.default)) !== spec.default)
+    throw new Error(`Parameter default is not in normalized form: ${key}`);
 }
 function publicSpec(spec: ParameterSpec): ParameterSpec {
   const { label } = spec;
+  return Object.freeze({
+    ...describe(),
+    ...(spec.group ? { group: spec.group } : {}),
+    ...(spec.formats ? { formats: Object.freeze([...spec.formats]) } : {}),
+  });
+  function describe(): ParameterSpec {
+    return specFields(spec, label);
+  }
+}
+function specFields(spec: ParameterSpec, label: string): ParameterSpec {
   switch (spec.type) {
     case 'integer':
       return Object.freeze({ type: spec.type, label, default: spec.default, min: spec.min, max: spec.max });
@@ -86,7 +125,54 @@ function publicSpec(spec: ParameterSpec): ParameterSpec {
         maxLength: spec.maxLength,
         pattern: spec.pattern,
       });
+    case 'color':
+      return Object.freeze({ type: spec.type, label, default: spec.default });
+    case 'set':
+      return Object.freeze({
+        type: spec.type,
+        label,
+        default: spec.default,
+        values: Object.freeze([...spec.values]),
+      });
   }
+}
+/** Combine light and dark renders of the same SVG into one image that follows prefers-color-scheme. */
+export function mergeColorSchemes(light: string, dark: string): string {
+  const parse = (svg: string) => {
+    const open = /^\s*(<svg(?:\s[^>]*)?>)/.exec(svg);
+    const close = svg.lastIndexOf('</svg>');
+    if (!open || close < 0) throw new Error('Component returned invalid SVG structure');
+    let inner = svg.slice(open[0].length, close);
+    let title = '';
+    inner = inner.replace(/^<title>[\s\S]*?<\/title>/, (match) => {
+      title = match;
+      return '';
+    });
+    return { open: open[1], title, inner };
+  };
+  const a = parse(light);
+  const b = parse(dark);
+  if (a.open !== b.open) throw new Error('theme=auto needs light and dark renders of the same size');
+  // Both copies share one document: rename the dark copy's ids so its references stay its own. Only
+  // tags are rewritten, never text: ids, url(#id), href="#id" and SMIL begin/end="id.event". CSS id
+  // selectors inside a component's own <style> are not renamed; components style through attributes.
+  const ids = new Set(Array.from(b.inner.matchAll(/\sid="([^"]+)"/g), (m) => m[1]));
+  const renamed = (id: string) => (ids.has(id) ? `pf-dark-${id}` : id);
+  if (ids.size)
+    b.inner = b.inner.replace(/<[^>]*>/g, (tag) =>
+      tag
+        .replace(/(\sid="|url\(#|href="#)([^")]+)/g, (_match, lead: string, id: string) => lead + renamed(id))
+        .replace(/(\s(?:begin|end)=")([^"]*)/g, (_match, lead: string, value: string) =>
+          lead.concat(
+            value.replace(/(^|;)(\s*)([^;\s.]+)\./g, (_m, sep, space, id) => `${sep}${space}${renamed(id)}.`),
+          ),
+        ),
+    );
+  return (
+    `${a.open}${a.title}<style>.pf-scheme-dark{display:none}` +
+    '@media (prefers-color-scheme:dark){.pf-scheme-light{display:none}.pf-scheme-dark{display:inline}}</style>' +
+    `<g class="pf-scheme-light">${a.inner}</g><g class="pf-scheme-dark">${b.inner}</g></svg>`
+  );
 }
 function validateImage(result: RenderResult, format: string) {
   const expected = format === 'svg' ? 'image/svg+xml' : `image/${format}`;
@@ -263,7 +349,7 @@ export class Registry {
   }
   async render(
     id: string,
-    context: Omit<RenderContext, 'provider'> & { provider?: DataSource },
+    context: { options: RenderOptions; provider?: DataSource },
   ): Promise<RenderResult> {
     const component = this.get(id);
     if (!component) throw new InputError('Unknown component');
@@ -276,7 +362,20 @@ export class Registry {
     const provider = component.requiresProfile
       ? renderProvider(context.provider!, options.username!)
       : undefined;
-    const result = await component.render({ options, provider });
+    if (options.theme === 'auto') {
+      // One render-scoped provider serves both variants, so data is loaded once.
+      const [light, dark] = await Promise.all(
+        (['light', 'dark'] as const).map(async (theme) => {
+          const variant = await component.render({ options: Object.freeze({ ...options, theme }), provider });
+          validateImage(variant, 'svg');
+          return variant.body as string;
+        }),
+      );
+      const result = { contentType: 'image/svg+xml', body: mergeColorSchemes(light, dark) };
+      validateImage(result, 'svg');
+      return result;
+    }
+    const result = await component.render({ options: options as ResolvedOptions, provider });
     validateImage(result, options.format);
     return result;
   }

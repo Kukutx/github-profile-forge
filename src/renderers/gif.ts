@@ -34,12 +34,20 @@ function expanded(c: number): number {
   const channel = (shift: number) => Math.round((((c >>> shift) & 31) * 255) / 31);
   return (0xff000000 | channel(0) | (channel(5) << 8) | (channel(10) << 16)) >>> 0;
 }
-function paletteFor(frames: readonly Uint32Array[]): { palette: RGB[]; quantized: boolean } {
+/** Palette index reserved for fully transparent pixels when the GIF is transparent. */
+const TRANSPARENT = 255;
+function paletteFor(
+  frames: readonly Uint32Array[],
+  transparent: boolean,
+): { palette: RGB[]; quantized: boolean } {
   let counts = new Map<number, number>(),
     quantized = false;
   for (const frame of frames)
     for (const pixel of frame) {
-      if (pixel >>> 24 !== 255) throw new Error('GIF frames must be composited onto an opaque background');
+      const alpha = pixel >>> 24;
+      if (transparent && alpha === 0) continue;
+      if (alpha !== 255)
+        throw new Error('GIF pixels must be opaque, or fully transparent in a transparent GIF');
       const c = quantized ? quantize(pixel) : pixel;
       counts.set(c, (counts.get(c) ?? 0) + 1);
       if (!quantized && counts.size > MAX_COLORS) {
@@ -53,10 +61,12 @@ function paletteFor(frames: readonly Uint32Array[]): { palette: RGB[]; quantized
       }
     }
   const color = (key: number) => rgb(quantized ? expanded(key) : key);
+  if (!counts.size) return { palette: Array.from({ length: 256 }, () => [0, 0, 0] as RGB), quantized };
   const dominant = [...counts].reduce((a, b) => (a[1] >= b[1] ? a : b));
   const items = [...counts].filter(([c]) => c !== dominant[0]).map(([c, n]) => ({ rgb: color(c), n }));
   const boxes = items.length ? [items] : [];
-  while (boxes.length < 255) {
+  // One slot holds the dominant color, and a transparent GIF reserves the last one.
+  while (boxes.length < (transparent ? 254 : 255)) {
     let best = -1,
       axis = 0,
       score = -1;
@@ -97,12 +107,21 @@ function paletteFor(frames: readonly Uint32Array[]): { palette: RGB[]; quantized
   while (p.length < 256) p.push([0, 0, 0]);
   return { palette: p, quantized };
 }
+export interface GifOptions {
+  /**
+   * Fully transparent pixels (alpha 0) become transparent; every frame then replaces the previous one
+   * (disposal to background). Other pixels must be opaque.
+   */
+  transparent?: boolean;
+}
 export function encodeGif(
   frames: Iterable<Uint32Array>,
   width: number,
   height: number,
   delay: number | readonly number[] = 12,
+  options: GifOptions = {},
 ): Uint8Array<ArrayBuffer> {
+  const transparent = options.transparent === true;
   if (
     !Number.isInteger(width) ||
     !Number.isInteger(height) ||
@@ -124,7 +143,7 @@ export function encodeGif(
   const delays = typeof delay === 'number' ? Array<number>(rasters.length).fill(delay) : [...delay];
   if (delays.length !== rasters.length || delays.some((d) => !Number.isInteger(d) || d < 1 || d > 65535))
     throw new Error('Invalid GIF frame delay');
-  const { palette, quantized } = paletteFor(rasters),
+  const { palette, quantized } = paletteFor(rasters, transparent),
     out = new Bytes(),
     memo = new Map<number, number>();
   out.text('GIF89a');
@@ -136,13 +155,14 @@ export function encodeGif(
   out.text('NETSCAPE2.0');
   out.byte(3, 1, 0, 0, 0);
   function index(c: number): number {
+    if (transparent && c >>> 24 === 0) return TRANSPARENT;
     const key = quantized ? quantize(c) : c;
     const hit = memo.get(key);
     if (hit !== undefined) return hit;
     const [r, g, b] = rgb(quantized ? expanded(key) : c);
     let best = 0,
       dist = Infinity;
-    for (let i = 0; i < 256; i++) {
+    for (let i = 0; i < (transparent ? TRANSPARENT : 256); i++) {
       const p = palette[i],
         d = (r - p[0]) ** 2 + (g - p[1]) ** 2 + (b - p[2]) ** 2;
       if (d < dist) {
@@ -156,9 +176,10 @@ export function encodeGif(
   }
   function frame(pixels: Uint32Array, delay: number) {
     if (pixels.length !== width * height) throw new Error('Invalid raster');
-    out.byte(0x21, 0xf9, 4, 0);
+    // Graphic control: disposal 2 (restore to background) and the transparent index, when transparent.
+    out.byte(0x21, 0xf9, 4, transparent ? 0x09 : 0);
     out.word(delay);
-    out.byte(0, 0);
+    out.byte(transparent ? TRANSPARENT : 0, 0);
     out.byte(0x2c);
     out.word(0);
     out.word(0);

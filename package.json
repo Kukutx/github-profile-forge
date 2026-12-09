@@ -1,6 +1,6 @@
 {
   "name": "github-profile-forge",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "private": true,
   "type": "module",
   "description": "Extensible GitHub profile README component engine",
@@ -12,6 +12,7 @@
     "dev": "node --experimental-strip-types src/server.ts",
     "generate": "node --experimental-strip-types src/cli.ts",
     "build:assets": "node --experimental-strip-types scripts/build-assets.ts",
+    "docs": "node --experimental-strip-types scripts/docs.ts",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",

@@ -8,11 +8,21 @@ export interface ContributionDay {
   count: number;
   level?: 0 | 1 | 2 | 3 | 4;
 }
+/** Contribution totals by kind for the same period as the calendar. Optional for other providers. */
+export interface ContributionSummary {
+  commits: number;
+  pullRequests: number;
+  issues: number;
+  reviews: number;
+  /** Contributions to private repositories, when the user shares them as anonymous counts. */
+  private: number;
+}
 export interface CalendarData {
   login: string;
   total: number;
   days: readonly ContributionDay[];
   year?: number;
+  summary?: ContributionSummary;
 }
 export interface LanguageCount {
   name: string;
@@ -32,25 +42,47 @@ export interface DataSource {
   calendar?(username: string, year?: number): Promise<CalendarData>;
   overview?(username: string): Promise<OverviewData>;
 }
+/** Data a component reads; the registry checks each need against what providers can supply. */
+export type DataNeed = 'calendar' | 'overview';
 export interface DataProvider extends DataSource {
   profile(username: string): Promise<ProfileData>;
+  /** Whether every need is already held in memory, so rendering would not contact the source. */
+  ready?(needs: readonly DataNeed[], username: string, year?: number): boolean;
 }
 export type ParameterValue = string | number | boolean;
+/** Groups let the gallery and documentation present content options before styling options. */
+export type ParameterGroup = 'content' | 'style';
+interface ParameterBase {
+  label: string;
+  group?: ParameterGroup;
+  /** Output formats the parameter affects; with any other format it is ignored. Default: all. */
+  formats?: readonly Format[];
+}
 export type ParameterSpec =
-  | { type: 'integer'; label: string; default: number; min: number; max: number }
-  | { type: 'enum'; label: string; default: string; values: readonly string[] }
-  | { type: 'boolean'; label: string; default: boolean }
-  | { type: 'string'; label: string; default: string; maxLength: number; pattern?: string };
+  | (ParameterBase & { type: 'integer'; default: number; min: number; max: number })
+  | (ParameterBase & { type: 'enum'; default: string; values: readonly string[] })
+  | (ParameterBase & { type: 'boolean'; default: boolean })
+  | (ParameterBase & { type: 'string'; default: string; maxLength: number; pattern?: string })
+  /** A hex color: '' keeps the theme color; values normalize to lowercase rrggbb or rrggbbaa. */
+  | (ParameterBase & { type: 'color'; default: string })
+  /** A subset of values, written comma-separated; values normalize to declaration order. */
+  | (ParameterBase & { type: 'set'; default: string; values: readonly string[] });
+/** A theme name, or 'auto' for SVG that follows the viewer's light or dark color scheme. */
+export type ThemeMode = ThemeName | 'auto';
 export interface RenderOptions {
   username?: string;
-  theme: ThemeName;
+  theme: ThemeMode;
   format: Format;
   seed: number;
   frames: number;
   params?: Readonly<Record<string, ParameterValue>>;
 }
+/** Options a component receives: the registry resolves 'auto' into concrete light and dark renders. */
+export interface ResolvedOptions extends RenderOptions {
+  theme: ThemeName;
+}
 export interface RenderContext {
-  options: RenderOptions;
+  options: ResolvedOptions;
   provider?: DataProvider;
 }
 export interface RenderResult {
@@ -68,7 +100,7 @@ export interface Component {
   readonly requiresProfile: boolean;
   readonly parameters?: Readonly<Record<string, ParameterSpec>>;
   readonly execution?: 'dynamic' | 'pre-rendered' | 'compute';
-  readonly dataNeeds?: readonly ('calendar' | 'overview')[];
+  readonly dataNeeds?: readonly DataNeed[];
   readonly dimensions?: { width: number; height: number };
   readonly revision?: number;
   readonly cacheMaxAgeSeconds?: number;

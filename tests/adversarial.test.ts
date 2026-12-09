@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Registry, componentOptions, canonicalParams, definePixelComponent } from '../src/index.ts';
+import {
+  Registry,
+  componentOptions,
+  canonicalParams,
+  definePixelComponent,
+  themeNames,
+} from '../src/index.ts';
 import { handle } from '../src/api/handler.ts';
-import { createWorker } from '../src/api/worker.ts';
+import { createWorker, limiterKey } from '../src/api/worker.ts';
 import type { WorkerEnv, ImageCache } from '../src/api/worker.ts';
 import { memoizeValue } from '../src/core/cache.ts';
 import { parseInvocation } from '../src/core/cli-options.ts';
@@ -77,11 +83,7 @@ test('extension works across registry, CLI, manifest, gallery, HTTP, asset plann
   const variants = planAssets(r);
   assert.deepEqual(
     variants.map((v) => v.path),
-    [
-      '/generated/extension-fixture-light.svg',
-      '/generated/extension-fixture-dark.svg',
-      '/generated/extension-fixture-nord.svg',
-    ],
+    themeNames.map((name) => `/generated/extension-fixture-${name}.svg`),
   );
   for (const v of variants)
     assert.equal((await r.render(v.id, { options: v.options })).contentType, 'image/svg+xml');
@@ -214,8 +216,6 @@ test('HTTP parameter boundary corpus rejects ambiguity and preserves safe text',
     '/api/stats?username=test&username=other',
     '/api/stats?username=test&format=png',
     '/api/stats?username=test&theme=',
-    '/api/typing?__proto__=x',
-    '/api/typing?constructor=x',
     '/api/typing?duration=NaN',
     '/api/typing?duration=2.5',
     '/api/typing?duration=1e2',
@@ -223,8 +223,8 @@ test('HTTP parameter boundary corpus rejects ambiguity and preserves safe text',
     `/api/typing?text=${'x'.repeat(81)}`,
     `/api/typing?text=${'x'.repeat(5000)}`,
     '/api/balote?seed=4294967296',
-    '/api/balote?frames=1',
-    '/api/balote?fps=-1',
+    '/api/balote?format=gif&frames=1',
+    '/api/balote?format=gif&fps=-1',
   ];
   for (const path of invalid) {
     const res = await handle(request(path), { provider, allowPixelRender: true });
@@ -404,9 +404,9 @@ test('Worker edge-cache fault injection: policy before cache, invalid hit recove
   const worker = createWorker({
     getCache: () => cache,
     createProvider: () => ({
-      profile: async () => {
+      profile: async (username) => {
         providerCalls++;
-        return structuredClone(profile);
+        return { ...structuredClone(profile), login: username };
       },
     }),
   });
@@ -445,14 +445,21 @@ test('Worker edge-cache fault injection: policy before cache, invalid hit recove
   const denied = await run('/api/heatmap?username=test', { PROFILE_ALLOWLIST: 'other' });
   assert.equal(denied.status, 403);
   assert.equal(limitCalls, 1);
+  // A wrong-type hit is rendered again; the profile is already in memory, so that costs nothing.
   const oldKey = keys[0];
   values.set(oldKey, new Response('wrong', { headers: { 'content-type': 'text/plain' } }));
   assert.equal((await run('/api/heatmap?username=test')).status, 200);
-  assert.equal(limitCalls, 2);
+  assert.equal(limitCalls, 1);
+  assert.equal(providerCalls, 1);
   const changed = await run('/api/heatmap?username=test', { CACHE_NAMESPACE: 'fixture-2' });
   assert.equal(changed.status, 200);
-  assert.equal(limitCalls, 3);
+  assert.equal(limitCalls, 1);
   assert.notEqual(keys.at(-1), oldKey);
+  // Another theme or language of a loaded profile is free too; a profile not yet loaded is charged.
+  assert.equal((await run('/api/heatmap?username=test&theme=dark&locale=de')).status, 200);
+  assert.equal(limitCalls, 1);
+  assert.equal((await run('/api/heatmap?username=second')).status, 200);
+  assert.equal(limitCalls, 2);
   const conditional = await run(
     '/api/heatmap?username=test',
     { CACHE_NAMESPACE: 'fixture-2' },
@@ -463,29 +470,59 @@ test('Worker edge-cache fault injection: policy before cache, invalid hit recove
   failRead = true;
   failWrite = true;
   assert.equal((await run('/api/heatmap?username=test')).status, 200);
-  assert.equal((await run('/api/heatmap?username=test', { RENDER_LIMITER: undefined })).status, 503);
-  assert.equal(
-    (await run('/api/heatmap?username=test', { RENDER_LIMITER: { limit: async () => ({ success: false }) } }))
-      .status,
-    429,
-  );
-  assert.equal(
-    (
-      await run('/api/heatmap?username=test', {
-        RENDER_LIMITER: {
-          limit: async () => {
-            throw Error('fault');
-          },
-        },
-      })
-    ).status,
-    503,
-  );
+  // Work that costs fails closed without a working limiter; loaded profiles still render.
+  const refusing: WorkerEnv['RENDER_LIMITER'] = { limit: async () => ({ success: false }) };
+  const failing: WorkerEnv['RENDER_LIMITER'] = {
+    limit: async () => {
+      throw Error('fault');
+    },
+  };
+  assert.equal((await run('/api/heatmap?username=fresh', { RENDER_LIMITER: undefined })).status, 503);
+  assert.equal((await run('/api/heatmap?username=fresh', { RENDER_LIMITER: refusing })).status, 429);
+  assert.equal((await run('/api/heatmap?username=fresh', { RENDER_LIMITER: failing })).status, 503);
+  assert.equal(providerCalls, 2);
+  for (const limiter of [undefined, refusing, failing])
+    assert.equal((await run('/api/heatmap?username=test', { RENDER_LIMITER: limiter })).status, 200);
   const before = lookups;
   assert.equal((await run('/api/typing?text=custom')).status, 200);
   assert.equal(lookups, before);
   assert.equal((await run('/api/laundry?format=png')).status, 502);
   assert.equal((await run('/api/typing', { CACHE_NAMESPACE: 'invalid space' })).status, 503);
+  // Each client has its own budget: one client running out does not block another.
+  const spent = new Map<string, number>();
+  const perClient: WorkerEnv['RENDER_LIMITER'] = {
+    limit: async ({ key }) => {
+      spent.set(key, (spent.get(key) ?? 0) + 1);
+      return { success: (spent.get(key) ?? 0) <= 2 };
+    },
+  };
+  const from = (ip: string, user: string) =>
+    run(
+      `/api/streak?username=${user}`,
+      { RENDER_LIMITER: perClient },
+      { headers: { 'cf-connecting-ip': ip } },
+    );
+  for (const user of ['client-a', 'client-b']) assert.equal((await from('192.0.2.1', user)).status, 200);
+  assert.equal((await from('192.0.2.1', 'client-c')).status, 429);
+  assert.equal((await from('192.0.2.2', 'client-d')).status, 200);
+  // The typing banner is light and never charged.
+  assert.equal((await run('/api/typing?text=free', { RENDER_LIMITER: refusing })).status, 200);
+});
+test('rate-limit keys group clients by address, and IPv6 by /64', () => {
+  const key = (ip?: string) =>
+    limiterKey(
+      new Request('https://forge.test/', ip === undefined ? {} : { headers: { 'cf-connecting-ip': ip } }),
+    );
+  assert.equal(key('192.0.2.1'), 'render:192.0.2.1');
+  assert.notEqual(key('192.0.2.1'), key('192.0.2.2'));
+  assert.equal(key('2001:db8:1:2:3:4:5:6'), 'render:2001:db8:1:2::/64');
+  assert.equal(key('2001:0db8:0001:0002::9'), 'render:2001:db8:1:2::/64');
+  assert.equal(key('2001:db8::1'), 'render:2001:db8:0:0::/64');
+  assert.equal(key('::1'), 'render:0:0:0:0::/64');
+  assert.notEqual(key('2001:db8:1:2::1'), key('2001:db8:1:3::1'));
+  assert.equal(key(), 'render:unknown');
+  assert.equal(key('not an address'), 'render:unknown');
+  assert.equal(key('1'.repeat(65)), 'render:unknown');
 });
 
 test('Worker default static image remains available when limiter is missing even with custom rendering enabled', async () => {

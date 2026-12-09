@@ -1,8 +1,27 @@
 #!/usr/bin/env bash
 set -euo pipefail
-npx wrangler dev --local --port 8791 > .wrangler-smoke.log 2>&1 &
+# A server already on the port would answer instead of this build.
+if curl -s -o /dev/null --max-time 2 http://127.0.0.1:8791/; then
+  echo 'Port 8791 is already in use; stop the other server first' >&2
+  exit 1
+fi
+# Start wrangler in its own process group, so cleanup reaches workerd and esbuild too.
+if command -v setsid >/dev/null 2>&1; then
+  setsid npx wrangler dev --local --port 8791 > .wrangler-smoke.log 2>&1 &
+else
+  npx wrangler dev --local --port 8791 > .wrangler-smoke.log 2>&1 &
+fi
 pid=$!
-trap 'kill "$pid" 2>/dev/null || true; cat .wrangler-smoke.log' EXIT
+stop() {
+  if [ -r "/proc/$pid/winpid" ]; then
+    # Git Bash on Windows: end the whole Windows process tree.
+    taskkill //T //F //PID "$(cat "/proc/$pid/winpid")" >/dev/null 2>&1 || true
+  else
+    kill -TERM -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+  fi
+  cat .wrangler-smoke.log
+}
+trap stop EXIT
 for i in $(seq 1 40); do
   if curl -fsS http://127.0.0.1:8791/health >/dev/null 2>&1; then break; fi
   sleep 1

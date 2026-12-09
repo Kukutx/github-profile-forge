@@ -3,11 +3,13 @@ import {
   resolveImage,
   renderImage,
   asError,
-  conditionalResponse,
+  deliver,
   imageError,
   isImageResponse,
+  json,
 } from './handler.ts';
 import { githubProvider, cachedProvider } from '../providers/github.ts';
+import { requestedYear } from '../core/calendar.ts';
 import type { Registry } from '../core/registry.ts';
 import type { ImageRequest } from './handler.ts';
 import type { DataProvider } from '../core/types.ts';
@@ -17,6 +19,8 @@ export interface WorkerEnv {
   ALLOW_PIXEL_RENDER?: string;
   PROFILE_ALLOWLIST?: string;
   CACHE_NAMESPACE?: string;
+  /** Username the gallery fills in; defaults to the first PROFILE_ALLOWLIST entry. */
+  DEFAULT_USERNAME?: string;
   VERSION_METADATA?: { id: string };
   ASSETS: { fetch(request: Request): Promise<Response> };
   RENDER_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
@@ -33,6 +37,47 @@ interface WorkerDependencies {
   getCache?: () => ImageCache | undefined;
   createProvider?: (token: string) => DataProvider;
 }
+/**
+ * Rate-limit key for one client, so a single client cannot spend every other client's budget.
+ * IPv6 clients are grouped by /64, the block one subscriber usually holds. Requests through GitHub's
+ * image proxy share its few addresses, which then act as the proxy's own share.
+ */
+export function limiterKey(request: Request): string {
+  const ip = (request.headers.get('cf-connecting-ip') ?? '').trim().toLowerCase();
+  if (!ip || ip.length > 64 || !/^[0-9a-f.:]+$/.test(ip)) return 'render:unknown';
+  const v4 = /^(?:::|(?:0{1,4}:){5})ffff:(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip)?.[1] ?? ip; // IPv4-mapped IPv6
+  if (!v4.includes(':')) return `render:${v4}`;
+  const [head, tail] = ip.split('::');
+  const left = head ? head.split(':') : [],
+    right = tail ? tail.split(':') : [];
+  const groups =
+    tail === undefined
+      ? left
+      : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return `render:${groups
+    .slice(0, 4)
+    .map((g) => g.replace(/^0+(?=.)/, ''))
+    .join(':')}::/64`;
+}
+/**
+ * Whether a request spends the render budget: heavy renders, and cards whose data is not yet in memory
+ * and so needs GitHub. Default pre-rendered scenes, light components and cards redrawn from loaded data
+ * (another theme, language or color) are free, so browsing the gallery does not use up the budget.
+ */
+export function costly(resolved: ImageRequest, hasAssets: boolean, provider?: DataProvider): boolean {
+  const { component, options, asset } = resolved;
+  if (component.execution === 'compute') return true;
+  if (component.execution === 'pre-rendered') return !asset || !hasAssets;
+  if (!component.requiresProfile) return false;
+  if (!component.dataNeeds?.length || !provider?.ready) return true;
+  let year: number | undefined;
+  try {
+    year = requestedYear({ options });
+  } catch {
+    return false; // An invalid year fails before any request.
+  }
+  return !provider.ready(component.dataNeeds, options.username!, year);
+}
 export function createWorker(dependencies: WorkerDependencies = {}) {
   const getCache =
     dependencies.getCache ??
@@ -48,9 +93,20 @@ export function createWorker(dependencies: WorkerDependencies = {}) {
         lastToken = env.GITHUB_TOKEN;
         provider = next;
       }
+      const url = new URL(request.url);
+      const theme = url.searchParams.get('theme') ?? undefined;
       const namespace = [env.VERSION_METADATA?.id, env.CACHE_NAMESPACE].filter(Boolean).join(':');
-      if (namespace.length > 160 || !/^[a-zA-Z0-9._:-]*$/.test(namespace))
-        return conditionalResponse(request, imageError('Invalid cache namespace configuration', 503));
+      if (namespace.length > 160 || !/^[a-zA-Z0-9._:-]*$/.test(namespace)) {
+        // Monitoring and the gallery get JSON; only image routes get an error image.
+        const image =
+          /^\/api\/[a-z]/.test(url.pathname) && !['/api/components', '/api/manifest'].includes(url.pathname);
+        return deliver(
+          request,
+          image
+            ? imageError('Invalid cache namespace configuration', 503, undefined, theme)
+            : json({ ok: false, error: 'Invalid cache namespace configuration' }, 503),
+        );
+      }
       const runtime = {
         registry: dependencies.registry,
         provider,
@@ -63,14 +119,15 @@ export function createWorker(dependencies: WorkerDependencies = {}) {
             .filter(Boolean),
         ),
         cacheNamespace: namespace,
+        defaultUsername: '',
       };
-      const url = new URL(request.url);
+      runtime.defaultUsername = env.DEFAULT_USERNAME?.trim() || [...runtime.profileAllowlist][0] || '';
       if (request.method !== 'GET' && request.method !== 'HEAD') return handle(request, runtime);
       let resolved: ImageRequest | undefined;
       try {
         resolved = resolveImage(url, runtime);
       } catch (error) {
-        return conditionalResponse(request, asError(error));
+        return deliver(request, asError(error, theme));
       }
       if (!resolved) return handle(request, runtime);
       let cache: ImageCache | undefined;
@@ -89,21 +146,22 @@ export function createWorker(dependencies: WorkerDependencies = {}) {
           isImageResponse(cached, resolved.options.format) &&
           !/(?:no-store|private)/i.test(cached.headers.get('cache-control') ?? '')
         )
-          return conditionalResponse(request, cached);
+          return deliver(request, cached);
       } catch {
         /* Cache lookup failure is a miss. */
       }
-      // Default pre-rendered assets are cheap even when custom rendering is enabled.
-      const dynamic = resolved.component.execution !== 'pre-rendered' || !resolved.asset || !runtime.assets;
-      if (dynamic) {
+      if (costly(resolved, runtime.assets !== undefined, provider)) {
         if (!env.RENDER_LIMITER)
-          return conditionalResponse(request, imageError('Render rate limiter is unavailable', 503, 60));
+          return deliver(request, imageError('Render rate limiter is unavailable', 503, 60, theme));
         try {
-          const allowed = await env.RENDER_LIMITER.limit({ key: 'profile-forge-dynamic-render' });
+          const allowed = await env.RENDER_LIMITER.limit({ key: limiterKey(request) });
           if (!allowed.success)
-            return conditionalResponse(request, imageError('Render rate limit exceeded', 429, 60));
+            return deliver(
+              request,
+              imageError('Render rate limit exceeded; try again in a minute', 429, 60, theme),
+            );
         } catch {
-          return conditionalResponse(request, imageError('Render rate limiter is unavailable', 503, 60));
+          return deliver(request, imageError('Render rate limiter is unavailable', 503, 60, theme));
         }
       }
       const response = await renderImage(resolved, runtime);
@@ -118,7 +176,7 @@ export function createWorker(dependencies: WorkerDependencies = {}) {
           /* cache write is best effort */
         }
       }
-      return conditionalResponse(request, response);
+      return deliver(request, response);
     },
   };
 }

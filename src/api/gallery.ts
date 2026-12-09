@@ -1,121 +1,156 @@
-const galleryScript =
-  'const cards=[...document.querySelectorAll("article")],globalForm=document.getElementById("global"),usernameField=document.getElementById("username");\nconst profileAvailable=document.body.dataset.profileAvailable==="true",customPixels=document.body.dataset.customPixels==="true";\nfunction valid(card){return (card.dataset.profile!=="true"||usernameField.reportValidity())&&card.querySelector("form").reportValidity();}\nfunction render(card){\n  const params=new URLSearchParams({theme:document.getElementById("theme").value});\n  if(card.dataset.profile==="true")params.set("username",usernameField.value);\n  for(const field of card.querySelectorAll("[data-param]")){if(!field.disabled)params.set(field.dataset.param,field.type==="checkbox"?String(field.checked):field.value);}\n  const url=location.origin+"/api/"+card.dataset.component+"?"+params,markdown="!["+card.dataset.component+"]("+url+")";\n  const img=card.querySelector("img"),error=card.querySelector(".error"),status=card.querySelector(".status");\n  card.querySelector("code").textContent=markdown;card.querySelector(".open").href=url;\n  status.textContent="";\n  card.querySelector(".copy").onclick=async()=>{try{await navigator.clipboard.writeText(markdown);status.textContent="Copied";}catch{status.textContent="Select and copy the Markdown manually.";}};\n  const reason=card.dataset.profile==="true"&&!profileAvailable?"GitHub data is not configured.":card.dataset.execution==="compute"&&!customPixels?"Compute-heavy previews are disabled on this deployment.":"";\n  if(reason){img.hidden=true;img.removeAttribute("src");error.hidden=false;error.textContent=reason;return;}\n  error.textContent="Preview unavailable. Check parameters or server configuration.";error.hidden=true;img.hidden=false;\n  img.onload=()=>{error.hidden=true};img.onerror=()=>{error.hidden=false};img.src=url;\n}\nfor(const card of cards){\n  if(card.dataset.execution==="pre-rendered"&&!customPixels){for(const field of card.querySelectorAll("[data-param]"))if(field.dataset.param!=="format")field.disabled=true;}\n  card.querySelector("form").addEventListener("submit",e=>{e.preventDefault();if(valid(card))render(card);});\n}\nglobalForm.addEventListener("submit",e=>{e.preventDefault();for(const card of cards)if(valid(card))render(card);});\nfor(const card of cards)render(card);';
 import { themeNames } from '../themes/index.ts';
 import type { Component, ParameterSpec } from '../core/types.ts';
 import { escapeXml } from '../renderers/svg.ts';
 import type { Registry } from '../core/registry.ts';
+import { localeNames } from '../components/kit.ts';
+import { galleryClientScript } from './gallery-client.ts';
+
 const esc = escapeXml;
-function input(name: string, spec: ParameterSpec): string {
+export interface GalleryConfiguration {
+  customPixels: boolean;
+  profileAvailable: boolean;
+  /** Username filled in on first visit; empty shows a placeholder. */
+  defaultUsername?: string;
+}
+
+function field(name: string, spec: ParameterSpec): string {
   const id = esc(name),
     label = esc(spec.label),
-    value = esc(String(spec.default));
-  if (spec.type === 'enum')
-    return (
-      '<label>' +
-      label +
-      '<select data-param="' +
-      id +
-      '">' +
-      spec.values
+    value = esc(String(spec.default)),
+    data = `data-param="${id}" data-default="${value}"`;
+  switch (spec.type) {
+    case 'enum': {
+      const names = name === 'locale' ? localeNames : {};
+      const options = spec.values
         .map(
           (v) =>
-            '<option value="' +
-            esc(v) +
-            '"' +
-            (v === spec.default ? ' selected' : '') +
-            '>' +
-            esc(v) +
-            '</option>',
+            `<option value="${esc(v)}"${v === spec.default ? ' selected' : ''}>${esc(names[v] ?? v)}</option>`,
         )
-        .join('') +
-      '</select></label>'
-    );
-  if (spec.type === 'boolean')
-    return (
-      '<label class="check"><input type="checkbox" data-param="' +
-      id +
-      '"' +
-      (spec.default ? ' checked' : '') +
-      '>' +
-      label +
-      '</label>'
-    );
-  if (spec.type === 'integer')
-    return (
-      '<label>' +
-      label +
-      '<input data-param="' +
-      id +
-      '" type="number" min="' +
-      spec.min +
-      '" max="' +
-      spec.max +
-      '" step="1" value="' +
-      value +
-      '" required></label>'
-    );
-  return (
-    '<label>' +
-    label +
-    '<input data-param="' +
-    id +
-    '" maxlength="' +
-    spec.maxLength +
-    '" value="' +
-    value +
-    '"></label>'
-  );
+        .join('');
+      return `<label>${label}<select ${data}>${options}</select></label>`;
+    }
+    case 'boolean':
+      return `<label class="check"><input type="checkbox" ${data}${spec.default ? ' checked' : ''}>${label}</label>`;
+    case 'integer':
+      return `<label>${label}<input ${data} type="number" min="${spec.min}" max="${spec.max}" step="1" value="${value}" required></label>`;
+    case 'color':
+      return (
+        `<label>${label}<span class="color"><input type="color" aria-label="${label}" tabindex="-1">` +
+        `<input ${data} data-type="color" placeholder="theme" maxlength="11" pattern="#?([0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|transparent" value="${value}"></span></label>`
+      );
+    case 'set': {
+      const chosen = new Set(spec.default.split(',').filter(Boolean));
+      const boxes = spec.values
+        .map(
+          (v) =>
+            `<label class="check"><input type="checkbox" value="${esc(v)}"${chosen.has(v) ? ' checked' : ''}>${esc(v.replaceAll('_', ' '))}</label>`,
+        )
+        .join('');
+      return `<fieldset ${data} data-type="set"><legend>${label}</legend>${boxes}</fieldset>`;
+    }
+    case 'string':
+      return `<label>${label}<input ${data} maxlength="${spec.maxLength}"${spec.pattern ? ` pattern="${esc(spec.pattern)}"` : ''} value="${value}"></label>`;
+  }
 }
+
 function componentCard(c: Component): string {
-  const fmt = c.previewFormat ?? c.defaultFormat ?? c.formats[0];
+  const format = c.previewFormat ?? c.defaultFormat ?? c.formats[0];
+  const entries = Object.entries(c.parameters ?? {});
+  const content = entries
+    .filter(([, s]) => s.group !== 'style')
+    .map(([n, s]) => field(n, s))
+    .join('');
+  const style = entries
+    .filter(([, s]) => s.group === 'style')
+    .map(([n, s]) => field(n, s))
+    .join('');
+  const formats = c.formats.map((f) => `<option${f === format ? ' selected' : ''}>${f}</option>`).join('');
+  const size = c.dimensions ? ` width="${c.dimensions.width}" height="${c.dimensions.height}"` : '';
   return (
-    '<article data-component="' +
-    esc(c.id) +
-    '" data-profile="' +
-    c.requiresProfile +
-    '" data-execution="' +
-    (c.execution ?? 'dynamic') +
-    '"><header><span class="tag">' +
-    esc(c.category ?? 'component') +
-    '</span><h2>' +
-    esc(c.title) +
-    '</h2><p>' +
-    esc(c.description ?? '') +
-    '</p></header><form class="config"><label>Format<select data-param="format">' +
-    c.formats.map((f) => `<option${f === fmt ? ' selected' : ''}>${f}</option>`).join('') +
-    '</select></label>' +
-    Object.entries(c.parameters ?? {})
-      .map(([name, spec]) => input(name, spec))
-      .join('') +
-    '<button>Apply</button></form><div class="preview"><img loading="lazy" decoding="async" alt="' +
-    esc(c.title) +
-    '" ' +
-    (c.dimensions ? `width="${c.dimensions.width}" height="${c.dimensions.height}"` : '') +
-    '><p class="error" hidden>Preview unavailable. Check parameters or server configuration.</p></div><code></code><div class="actions"><button type="button" class="copy">Copy Markdown</button><a class="open" target="_blank" rel="noopener noreferrer">Open image</a></div><small class="status" role="status"></small></article>'
+    `<article data-component="${esc(c.id)}" data-title="${esc(c.title)}" data-profile="${c.requiresProfile}" data-execution="${c.execution ?? 'dynamic'}" data-default-format="${c.defaultFormat ?? c.formats[0]}">` +
+    `<header><span class="tag">${esc(c.category ?? 'component')}</span><h2>${esc(c.title)}</h2><p>${esc(c.description ?? '')}</p></header>` +
+    `<div class="preview"><img loading="lazy" decoding="async" alt="${esc(c.title)}"${size}><p class="error" hidden></p></div>` +
+    `<form class="config" novalidate><div class="fields"><label>Format<select data-param="format">${formats}</select></label>${content}</div>` +
+    (style ? `<details><summary>Style</summary><div class="fields">${style}</div></details>` : '') +
+    `<button aria-label="Apply – ${esc(c.title)}">Apply</button></form>` +
+    `<div class="snippet"><div role="tablist" aria-label="Snippet format"><button type="button" role="tab" data-kind="markdown" aria-selected="true">Markdown</button><button type="button" role="tab" data-kind="html" aria-selected="false">HTML</button></div><code></code></div>` +
+    `<div class="actions"><button type="button" class="copy" aria-label="Copy snippet – ${esc(c.title)}">Copy</button><a class="open" target="_blank" rel="noopener noreferrer" aria-label="Open image – ${esc(c.title)}">Open image</a><small class="status" role="status"></small></div>` +
+    '</article>'
   );
 }
-export function gallery(
-  registry: Registry,
-  configuration: { customPixels: boolean; profileAvailable: boolean },
-): string {
-  return (
-    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ProfileForge</title><style>:root{color-scheme:light dark;font:15px system-ui;--border:#8885;--surface:#8881}*{box-sizing:border-box}[hidden]{display:none!important}body{max-width:1120px;margin:40px auto;padding:0 20px}h1{font-size:clamp(28px,5vw,42px);margin-bottom:8px}h2{font-size:19px;margin:8px 0}p{line-height:1.55}form,.actions{display:flex;gap:12px;flex-wrap:wrap;align-items:end}label{display:grid;gap:5px;font-size:12px}label.check{display:flex;align-items:center}input,select,button{font:inherit;padding:8px;border:1px solid var(--border);border-radius:6px;max-width:100%}input[type=number]{width:104px}button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.5}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,450px),1fr));gap:18px;margin-top:24px}article{min-width:0;border:1px solid var(--border);border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:12px}article p{margin:0}.tag{font-size:11px;text-transform:uppercase;letter-spacing:.08em;opacity:.7}.preview{min-height:110px;display:grid;place-items:center;overflow:auto;background:var(--surface);border-radius:6px;padding:8px}img{display:block;max-width:100%;height:auto;image-rendering:pixelated}code{display:block;overflow-wrap:anywhere;padding:10px;background:var(--surface);font-size:12px}small{opacity:.8}.error{color:#c55}.notice{border:1px solid var(--border);padding:10px;border-radius:6px}</style></head><body data-custom-pixels="' +
-    configuration.customPixels +
-    '" data-profile-available="' +
-    configuration.profileAvailable +
-    '"><h1>ProfileForge</h1><p>Pixel dioramas and configurable GitHub profile README components.</p>' +
+
+const styles = `
+:root{color-scheme:light dark;--fg:#1f2328;--muted:#59636e;--border:#d1d9e0;--surface:#f6f8fa;--accent:#0969da;--bg:#fff;--danger:#d1242f;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root{--fg:#f0f6fc;--muted:#9198a1;--border:#3d444d;--surface:#151b23;--accent:#4493f8;--bg:#0d1117;--danger:#f85149}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg)}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 48px}
+.top{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-end}
+h1{font-size:28px;margin:0 0 4px}h2{font-size:17px;margin:4px 0}
+p{margin:0}.lead{color:var(--muted)}
+nav{display:flex;gap:16px;flex-wrap:wrap}nav a{color:var(--accent);text-decoration:none}nav a:hover{text-decoration:underline}
+form#global{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:20px 0 8px;padding:14px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+label{display:grid;gap:4px;font-size:12px;color:var(--muted)}
+label.check{display:flex;align-items:center;gap:6px;color:var(--fg)}
+input,select,button{font:inherit;font-size:14px;color:var(--fg);background:var(--bg);padding:6px 8px;border:1px solid var(--border);border-radius:6px;max-width:100%}
+input[type=number]{width:96px}input[type=checkbox]{padding:0;margin:0;width:16px;height:16px}
+input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input:invalid{border-color:var(--danger)}
+button{cursor:pointer;background:var(--surface);font-weight:500}button:hover{border-color:var(--muted)}
+button:disabled,input:disabled,select:disabled{cursor:not-allowed;opacity:.55}
+.notice{margin:8px 0;padding:10px 12px;border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:6px;font-size:14px}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:16px;margin-top:16px}
+article{min-width:0;border:1px solid var(--border);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:12px}
+article header p{color:var(--muted);font-size:14px}
+.tag{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.preview{min-height:120px;display:grid;place-items:center;overflow:auto;background:var(--surface);border-radius:6px;padding:10px}
+.loading .preview img{opacity:.4}
+img{display:block;max-width:100%;height:auto;image-rendering:pixelated}
+.error{color:var(--danger);font-size:14px;text-align:center}
+.config{display:grid;gap:10px}.fields{display:flex;gap:10px 12px;flex-wrap:wrap;align-items:end}
+fieldset{border:1px solid var(--border);border-radius:6px;padding:6px 10px 8px;display:flex;gap:6px 14px;flex-wrap:wrap;margin:0}
+legend{font-size:12px;color:var(--muted);padding:0 4px}
+details{border-top:1px solid var(--border);padding-top:8px}summary{cursor:pointer;font-size:13px;color:var(--muted);margin-bottom:8px}
+.color{display:flex;gap:4px}.color input[type=color]{width:34px;padding:2px;height:34px}.color input:not([type]){width:104px}
+.config>button{justify-self:start}
+[role=tablist]{display:flex;gap:4px;margin-bottom:-1px}
+[role=tab]{border-radius:6px 6px 0 0;font-size:12px;padding:4px 10px;background:var(--bg)}
+[role=tab][aria-selected=true]{background:var(--surface);border-bottom-color:var(--surface)}
+code{display:block;overflow-wrap:anywhere;white-space:pre-wrap;padding:10px;background:var(--surface);border:1px solid var(--border);border-radius:0 6px 6px 6px;font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.actions a{color:var(--accent);font-size:14px}
+small{color:var(--muted)}
+footer{margin-top:32px;color:var(--muted);font-size:13px}footer a{color:var(--accent)}
+`;
+
+export function gallery(registry: Registry, configuration: GalleryConfiguration): string {
+  const themes = `${themeNames.map((name) => `<option>${esc(name)}</option>`).join('')}<option value="auto">auto (light or dark, as the viewer)</option>`;
+  const locales = Object.entries(localeNames)
+    .map(([tag, name]) => `<option value="${esc(tag)}">${esc(name)}</option>`)
+    .join('');
+  const notices =
     (configuration.profileAvailable
       ? ''
-      : '<p class="notice">GitHub data is not configured. Pixel scenes and decorations work without a token.</p>') +
-    (!configuration.customPixels
-      ? '<p class="notice">This deployment serves default pre-rendered pixel scenes. Custom scene parameters are available in Node.js or on an explicitly enabled Worker.</p>'
-      : '') +
-    '<form id="global" novalidate><label>GitHub username<input id="username" value="Kukutx" required maxlength="39" pattern="(?!.*--)[a-zA-Z0-9](?:[a-zA-Z0-9\\-]{0,37}[a-zA-Z0-9])?"></label><label>Theme<select id="theme">' +
-    themeNames.map((name) => `<option>${esc(name)}</option>`).join('') +
-    '</select></label><button>Update all</button></form><main>' +
-    registry.list().map(componentCard).join('') +
-    '</main><p><small>Pixel scenes adapted from <a href="https://pixelplays.games/">Pixel Plays</a> (MIT). <a href="/api/manifest">Component manifest</a></small></p><script>' +
-    galleryScript +
-    '</script></body></html>'
+      : '<p class="notice">GitHub data is not configured on this deployment. Pixel scenes and the typing banner still work.</p>') +
+    (configuration.customPixels
+      ? ''
+      : '<p class="notice">This deployment serves the default pixel scenes as prepared images. Custom scene options work when you run ProfileForge yourself.</p>');
+  return (
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<title>ProfileForge — images for GitHub profile READMEs</title>' +
+    '<meta name="description" content="Pixel scenes, GitHub statistics, contribution calendars and typing banners for GitHub profile READMEs.">' +
+    `<style>${styles}</style></head>` +
+    `<body data-custom-pixels="${configuration.customPixels}" data-profile-available="${configuration.profileAvailable}"><div class="wrap">` +
+    '<div class="top"><div><h1>ProfileForge</h1><p class="lead">Images for your GitHub profile README. Choose a card, adjust it, and copy the snippet.</p></div>' +
+    '<nav><a href="/api/manifest">Manifest</a><a href="https://github.com/Kukutx/github-profile-forge">Source and docs</a></nav></div>' +
+    '<form id="global" novalidate>' +
+    `<label>GitHub username<input id="username" value="${esc(configuration.defaultUsername ?? '')}" placeholder="octocat" maxlength="39" autocomplete="off" spellcheck="false" pattern="(?!.*--)[a-zA-Z0-9](?:[a-zA-Z0-9\\-]{0,37}[a-zA-Z0-9])?"></label>` +
+    `<label>Theme<select id="theme">${themes}</select></label>` +
+    `<label>Language<select id="locale">${locales}</select></label>` +
+    '<button>Update all</button></form>' +
+    notices +
+    `<main>${registry.list().map(componentCard).join('')}</main>` +
+    '<footer>Pixel scenes adapted from <a href="https://pixelplays.games/">Pixel Plays</a> (MIT). ' +
+    'Images are rendered on request; GitHub caches them for a while.</footer>' +
+    `</div><script>${galleryClientScript}</script></body></html>`
   );
 }

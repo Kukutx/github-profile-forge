@@ -67,7 +67,22 @@ export function validateCalendar(raw: CalendarData, username: string, year?: num
     (days.length > 1 && Date.parse(days.at(-1)!.date) - Date.parse(days[0].date) >= 367 * 86400000)
   )
     return bad('Invalid provider contribution total or range');
-  return { login: name, total, days, year };
+  if (raw.summary === undefined) return { login: name, total, days, year };
+  const s = raw.summary;
+  if (
+    !s ||
+    typeof s !== 'object' ||
+    ![s.commits, s.pullRequests, s.issues, s.reviews, s.private].every(nonnegative)
+  )
+    return bad('Invalid provider contribution summary');
+  const summary = {
+    commits: s.commits,
+    pullRequests: s.pullRequests,
+    issues: s.issues,
+    reviews: s.reviews,
+    private: s.private,
+  };
+  return { login: name, total, days, year, summary };
 }
 export function validateOverview(raw: OverviewData, username: string): OverviewData {
   if (!raw || !nonnegative(raw.followers) || !nonnegative(raw.repositories) || !nonnegative(raw.stars))

@@ -1,0 +1,512 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { registry, Registry, themes, themeNames, canonicalParams, InputError } from '../src/index.ts';
+import { mergeColorSchemes } from '../src/core/registry.ts';
+import { handle, displayable, deliver, imageError, resolveImage } from '../src/api/handler.ts';
+import { normalizeColor } from '../src/core/options.ts';
+import { parseInvocation } from '../src/core/cli-options.ts';
+import { validateCalendar, DataError } from '../src/core/data.ts';
+import { percentages } from '../src/components/cards.ts';
+import { textWidth, fitText, graphemes, isWide, isRightToLeft } from '../src/renderers/svg.ts';
+import { encodeGif } from '../src/renderers/gif.ts';
+import worker from '../src/api/worker.ts';
+import { galleryClientScript } from '../src/api/gallery-client.ts';
+import { catalog, locales, messages } from '../src/i18n/index.ts';
+import type { CalendarData, Component, DataProvider, ProfileData } from '../src/core/types.ts';
+
+const day = (i: number) => new Date(Date.UTC(2025, 0, 1) + i * 86400000).toISOString().slice(0, 10);
+const days = Array.from({ length: 365 }, (_, i) => {
+  const count = i % 5 === 0 ? 0 : (i * 7) % 11;
+  return {
+    date: day(i),
+    count,
+    level: (count === 0 ? 0 : Math.min(4, Math.ceil(count / 3))) as 0 | 1 | 2 | 3 | 4,
+  };
+});
+const calendar: CalendarData = {
+  login: 'Octo-Cat',
+  total: days.reduce((n, d) => n + d.count, 0),
+  days,
+  summary: { commits: 1200, pullRequests: 34, issues: 5, reviews: 6, private: 7 },
+};
+const profile: ProfileData = {
+  ...calendar,
+  followers: 1234,
+  repositories: 87,
+  stars: 45678,
+  languages: [
+    { name: 'TypeScript', repositories: 1, color: '#3178c6' },
+    { name: 'Python', repositories: 1, color: '#3572a5' },
+    { name: 'Rust', repositories: 1, color: '#dea584' },
+  ],
+};
+const provider: DataProvider = {
+  calendar: async (_user, year) => ({ ...calendar, year }),
+  overview: async () => profile,
+  profile: async () => profile,
+};
+const request = (path: string, init?: RequestInit) => new Request(`https://forge.test${path}`, init);
+async function svgOf(id: string, query: string, data: DataProvider = provider): Promise<string> {
+  const options = registry.options(id, new URLSearchParams(query));
+  const out = await registry.render(id, { options, provider: data });
+  assert.equal(out.contentType, 'image/svg+xml');
+  return out.body as string;
+}
+const texts = (svg: string) => Array.from(svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g), (m) => m[1]);
+const svgWidth = (svg: string) => Number(/<svg[^>]*\swidth="(\d+)"/.exec(svg)![1]);
+
+test('colors accept common spellings and normalize, so equal colors share one cache key', () => {
+  assert.equal(normalizeColor('#ABC'), 'aabbcc');
+  assert.equal(normalizeColor('aabbccff'), 'aabbcc');
+  assert.equal(normalizeColor('#11223380'), '11223380');
+  assert.equal(normalizeColor(' Transparent '), '00000000');
+  assert.equal(normalizeColor(''), '');
+  for (const bad of ['red', '#12', '12345', 'ggg', '#1234567'])
+    assert.equal(normalizeColor(bad), undefined, bad);
+  const stats = registry.get('stats')!;
+  const a = registry.options('stats', new URLSearchParams('username=octo-cat&bg=%23FFF&fg=000'));
+  const b = registry.options('stats', new URLSearchParams('username=octo-cat&fg=000000&bg=ffffff'));
+  assert.equal(canonicalParams(stats, a).toString(), canonicalParams(stats, b).toString());
+  assert.throws(() => registry.options('stats', new URLSearchParams('username=octo-cat&bg=red')), InputError);
+});
+
+test('color and level overrides reach the drawn card', async () => {
+  const svg = await svgOf(
+    'heatmap',
+    'username=octo-cat&bg=101010&border=transparent&levels=111111,222222,333333,444444,555555',
+  );
+  assert.match(svg, /fill="#101010"/);
+  assert.match(svg, /fill="#555555"/);
+  assert.doesNotMatch(svg, new RegExp(themes.light.levels[4]));
+  assert.throws(
+    () => registry.options('heatmap', new URLSearchParams('username=octo-cat&levels=111111,222222')),
+    InputError,
+  );
+});
+
+test('stats rows are chosen with show, in a fixed order, and contribution kinds come from the summary', async () => {
+  const stats = registry.get('stats')!;
+  const a = registry.options('stats', new URLSearchParams('username=octo-cat&show=stars,commits'));
+  const b = registry.options('stats', new URLSearchParams('username=octo-cat&show=COMMITS, stars,stars'));
+  assert.equal(a.params?.show, 'commits,stars');
+  assert.equal(canonicalParams(stats, a).toString(), canonicalParams(stats, b).toString());
+  const svg = await svgOf('stats', 'username=octo-cat&show=stars,commits,reviews');
+  const shown = texts(svg);
+  assert.ok(shown.includes('1,200'));
+  assert.ok(shown.includes('45,678'));
+  assert.ok(shown.includes('6'));
+  assert.ok(!shown.includes('1,234'), 'followers were not asked for');
+  // Without a summary the row says so instead of inventing a number.
+  const bare: DataProvider = { ...provider, calendar: async () => ({ ...calendar, summary: undefined }) };
+  assert.ok(texts(await svgOf('stats', 'username=octo-cat&show=commits', bare)).includes('—'));
+  assert.throws(
+    () => registry.options('stats', new URLSearchParams('username=octo-cat&show=stars,nope')),
+    InputError,
+  );
+  await assert.rejects(svgOf('stats', 'username=octo-cat&show='), InputError);
+});
+
+test('custom and hidden titles, and long logins stay inside the card', async () => {
+  assert.ok(texts(await svgOf('stats', 'username=octo-cat&title=My%20numbers')).includes('My numbers'));
+  const hidden = await svgOf('stats', 'username=octo-cat&hide_title=true');
+  assert.ok(!texts(hidden).some((t) => t.includes('GitHub statistics')));
+  const long = 'abcdefghijklmnopqrstuvwxyz-0123456789ab';
+  const wide: DataProvider = {
+    calendar: async () => ({ ...calendar, login: long }),
+    overview: async () => ({ ...profile, login: long }),
+    profile: async () => ({ ...profile, login: long }),
+  };
+  for (const id of ['stats', 'streak', 'heatmap', 'activity', 'languages', 'snake']) {
+    const svg = await svgOf(id, `username=${long}`, wide);
+    const width = svgWidth(svg);
+    for (const m of svg.matchAll(
+      /<text x="(\d+(?:\.\d+)?)" y="[^"]*" font-size="(\d+)"([^>]*)>([^<]*)<\/text>/g,
+    )) {
+      const [, x, size, attributes, value] = m;
+      if (attributes.includes('text-anchor')) continue;
+      assert.ok(Number(x) + textWidth(value, Number(size)) <= width - 10, `${id}: "${value}" overflows`);
+    }
+  }
+});
+
+test('languages: exclusions, compact layout, and shares that add up to 100%', async () => {
+  for (const values of [[1, 1, 1], [2, 2, 1, 2], [1], [5, 3, 1, 1, 1, 1, 1], [0, 0]]) {
+    const shares = percentages(values);
+    const sum = Math.round(shares.reduce((a, b) => a + b, 0) * 10);
+    assert.equal(sum, values.some(Boolean) ? 1000 : 0, values.join(','));
+  }
+  const svg = await svgOf('languages', 'username=octo-cat&exclude=python,%20RUST');
+  assert.ok(texts(svg).includes('TypeScript'));
+  assert.ok(!texts(svg).includes('Python') && !texts(svg).includes('Rust'));
+  assert.ok(texts(svg).some((t) => t.startsWith('100.0%')));
+  const compact = await svgOf('languages', 'username=octo-cat&layout=compact');
+  assert.ok(compact.length > 0);
+  const long: DataProvider = {
+    ...provider,
+    overview: async () => ({ ...profile, languages: [{ name: 'L'.repeat(60), repositories: 3 }] }),
+  };
+  const row = texts(await svgOf('languages', 'username=octo-cat', long)).find((t) => t.startsWith('LLL'))!;
+  assert.ok(row.endsWith('…'), 'a long language name is shortened');
+});
+
+test('streak shows the dates of both streaks, and dates can be hidden', async () => {
+  const withDates = texts(await svgOf('streak', 'username=octo-cat&year=2025'));
+  assert.ok(withDates.some((t) => /\d/.test(t) && t.includes('–')));
+  const without = texts(await svgOf('streak', 'username=octo-cat&year=2025&dates=false'));
+  assert.ok(!without.some((t) => t.includes('–')));
+});
+
+test('every locale has every message, and locale changes words and number format', async () => {
+  const english = Object.keys(messages('en')).sort();
+  for (const locale of locales) {
+    assert.deepEqual(Object.keys(messages(locale)).sort(), english, locale);
+    assert.ok(catalog[locale].name.trim(), locale);
+    for (const [key, value] of Object.entries(messages(locale)))
+      if (typeof value === 'string') assert.ok(value.trim(), `${locale}.${key}`);
+  }
+  assert.equal(messages('xx').statsTitle, messages('en').statsTitle);
+  const german = texts(await svgOf('stats', 'username=octo-cat&locale=de'));
+  assert.ok(german.some((t) => t.includes(messages('de').statsTitle)));
+  assert.ok(german.includes('45.678'));
+  const english1 = texts(await svgOf('heatmap', 'username=octo-cat&year=2025'));
+  assert.ok(english1.some((t) => t.includes('contributions')));
+  assert.ok(english1.includes('Jan'));
+  assert.throws(
+    () => registry.options('stats', new URLSearchParams('username=octo-cat&locale=klingon')),
+    InputError,
+  );
+});
+
+test('theme=auto carries a light and a dark copy, with ids kept apart, and only for SVG', async () => {
+  const svg = await svgOf('typing', 'theme=auto&lines=one;two');
+  assert.match(svg, /prefers-color-scheme:dark/);
+  assert.match(svg, new RegExp(themes.light.accent));
+  assert.match(svg, new RegExp(themes.dark.accent));
+  const ids = Array.from(svg.matchAll(/\sid="([^"]+)"/g), (m) => m[1]);
+  assert.ok(ids.length > 0);
+  assert.equal(new Set(ids).size, ids.length, 'ids are unique');
+  for (const [, ref] of svg.matchAll(/url\(#([^)]+)\)/g)) assert.ok(ids.includes(ref), ref);
+  const dark = svg.slice(svg.indexOf('class="pf-scheme-dark"'));
+  assert.ok(Array.from(dark.matchAll(/url\(#([^)]+)\)/g)).every((m) => m[1].startsWith('pf-dark-')));
+  assert.equal(svg.match(/<title>/g)?.length, 1);
+  assert.throws(() => registry.options('balote', new URLSearchParams('theme=auto&format=png')), InputError);
+  const res = await handle(request('/api/typing?theme=auto'), {});
+  assert.equal(res.status, 200);
+  const error = await (await handle(request('/api/stats?theme=auto&username='), {})).text();
+  assert.match(error, /prefers-color-scheme:dark/);
+});
+
+test('every theme has readable text, and pixel scenes accept every theme', async () => {
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+  for (const name of themeNames) {
+    const t = themes[name];
+    assert.ok(contrast(t.fg, t.bg) >= 4.5, `${name} fg`);
+    assert.ok(contrast(t.muted, t.bg) >= 4.5, `${name} muted`);
+    assert.ok(contrast(t.accent, t.bg) >= 3, `${name} accent`);
+    for (const color of [t.bg, t.fg, t.muted, t.border, t.accent, t.snake, t.pixelBackground, ...t.levels])
+      assert.match(color, /^#[0-9a-f]{6}$/, `${name} ${color}`);
+  }
+});
+
+test('pixel scenes take a background color or transparency', async () => {
+  const plain = await registry.render('laundry', {
+    options: registry.options('laundry', new URLSearchParams('format=svg')),
+  });
+  const red = await registry.render('laundry', {
+    options: registry.options('laundry', new URLSearchParams('format=svg&bg=ff0000')),
+  });
+  const clear = await registry.render('laundry', {
+    options: registry.options('laundry', new URLSearchParams('format=svg&bg=transparent')),
+  });
+  assert.match(red.body as string, /<rect width="100%" height="100%" fill="#ff0000"\/>/);
+  assert.match(plain.body as string, /<rect width="100%" height="100%"/);
+  assert.doesNotMatch(clear.body as string, /<rect width="100%" height="100%"/);
+  const gif = await registry.render('laundry', {
+    options: registry.options('laundry', new URLSearchParams('format=gif&bg=transparent&frames=2')),
+  });
+  const bytes = gif.body as Uint8Array;
+  const at = bytes.findIndex((b, i) => b === 0x21 && bytes[i + 1] === 0xf9 && bytes[i + 2] === 0x04);
+  assert.ok(at > 0);
+  assert.equal(bytes[at + 3] & 1, 1, 'transparency flag');
+  assert.equal((bytes[at + 3] >> 2) & 7, 2, 'each frame replaces the previous one');
+  // A half-transparent backdrop has no single meaning in PNG/GIF, so it is refused.
+  await assert.rejects(
+    registry.render('laundry', {
+      options: registry.options('laundry', new URLSearchParams('format=png&bg=11223380')),
+    }),
+    InputError,
+  );
+});
+
+test('GIF encoder writes a transparent index only when asked', () => {
+  const frame = Uint32Array.of(0x00000000, 0xff0000ff, 0xff00ff00, 0x00000000);
+  const transparent = encodeGif([frame], 2, 2, 10, { transparent: true });
+  const gce = (bytes: Uint8Array) => {
+    const i = bytes.findIndex((b, j) => b === 0x21 && bytes[j + 1] === 0xf9);
+    return bytes[i + 3];
+  };
+  assert.equal(gce(transparent) & 1, 1);
+  const opaque = encodeGif([Uint32Array.of(0xff000000, 0xff0000ff, 0xff00ff00, 0xffffffff)], 2, 2, 10);
+  assert.equal(gce(opaque) & 1, 0);
+  assert.throws(() => encodeGif([frame], 2, 2, 10), /must be opaque/);
+  assert.throws(
+    () => encodeGif([Uint32Array.of(0x80ff0000)], 1, 1, 10, { transparent: true }),
+    /must be opaque/,
+  );
+});
+
+test('error images reach README readers through GitHub image proxy', async () => {
+  const camo = { headers: { 'user-agent': 'github-camo (876de43e)' } };
+  const failed = await handle(request('/api/stats?username=a--b', camo), {});
+  assert.equal(failed.status, 200);
+  assert.equal(failed.headers.get('x-profileforge-status'), '400');
+  assert.equal((await handle(request('/api/stats?username=a--b'), {})).status, 400);
+  const shown = deliver(request('/api/stats', camo), imageError('Bad input', 400, undefined, 'dark'));
+  assert.equal(shown.status, 200);
+  assert.equal(shown.headers.get('x-profileforge-status'), '400');
+  assert.equal(shown.headers.get('cache-control'), 'no-store');
+  assert.match(await shown.text(), new RegExp(themes.dark.bg));
+  const browser = displayable(request('/api/stats'), imageError('Bad input', 400));
+  assert.equal(browser.status, 400);
+  const json = displayable(
+    request('/health', camo),
+    new Response('{}', { status: 503, headers: { 'content-type': 'application/json' } }),
+  );
+  assert.equal(json.status, 503);
+  const ok = new Response('<svg/>', { status: 200, headers: { 'content-type': 'image/svg+xml' } });
+  assert.equal(displayable(request('/api/typing', camo), ok), ok);
+});
+
+test('error cards use the requested theme and wrap long messages inside the card', async () => {
+  const dark = await imageError('x', 400, undefined, 'dracula').text();
+  assert.match(dark, new RegExp(themes.dracula.bg));
+  assert.match(await imageError('x', 400, undefined, 'nope').text(), new RegExp(themes.light.bg));
+  const long = await imageError('word '.repeat(40), 400).text();
+  const width = svgWidth(long);
+  for (const m of long.matchAll(/<text x="(\d+)" y="\d+"[^>]*font-size="(\d+)"[^>]*>([^<]*)<\/text>/g))
+    assert.ok(Number(m[1]) + textWidth(m[3], Number(m[2])) <= width, m[3]);
+});
+
+test('typing banner: lines, pause, scripts, emoji, right-to-left text and empty text', async () => {
+  const single = await svgOf('typing', '');
+  assert.match(single, /dur="4s"/);
+  assert.match(await svgOf('typing', 'pause=2'), /dur="6s"/);
+  const many = await svgOf('typing', 'lines=one;two;three&pause=1');
+  assert.match(many, /dur="15s"/);
+  // SMIL: key times start at 0 and increase; animations other than discrete ones end at 1.
+  for (const m of many.matchAll(/<animate ([^>]*)keyTimes="([^"]+)"([^>]*)>/g)) {
+    const times = m[2].split(';').map(Number);
+    assert.equal(times[0], 0);
+    if (!`${m[1]}${m[3]}`.includes('discrete')) assert.equal(times.at(-1), 1, m[0]);
+    for (let i = 1; i < times.length; i++) assert.ok(times[i] > times[i - 1], m[2]);
+  }
+  for (const m of many.matchAll(/<animate [^>]*values="([^"]+)"[^>]*keyTimes="([^"]+)"/g))
+    assert.equal(m[1].split(';').length, m[2].split(';').length);
+  // Monospace: a Cyrillic or accented line is as wide as a Latin line of the same length.
+  const width = (svg: string) => Number(/textLength="(\d+)"/.exec(svg)![1]);
+  const latin = width(await svgOf('typing', 'text=Privet'));
+  assert.equal(width(await svgOf('typing', `text=${encodeURIComponent('Привет')}`)), latin);
+  assert.equal(width(await svgOf('typing', `text=${encodeURIComponent('Prívét')}`)), latin);
+  // An emoji sequence counts as one wide character.
+  const family = '\u{1F468}‍\u{1F469}‍\u{1F467}';
+  assert.deepEqual(graphemes(`a${family}b`), ['a', family, 'b']);
+  assert.ok(isWide(family));
+  assert.equal(textWidth(family, 10), 10);
+  // Right-to-left text is revealed from the right.
+  assert.ok(isRightToLeft('مرحبا بالعالم'));
+  assert.ok(isRightToLeft('  שלום'));
+  assert.ok(!isRightToLeft('Hello مرحبا'));
+  const rtl = await svgOf('typing', `text=${encodeURIComponent('مرحبا بالعالم')}&cursor=true`);
+  assert.match(rtl, /<animate attributeName="x"[^>]*values="(\d+);/);
+  assert.doesNotMatch(single, /attributeName="x"/);
+  await assert.rejects(svgOf('typing', 'text=%20%20'), /text is empty/);
+  await assert.rejects(svgOf('typing', 'lines=%3B%3B'), /non-empty line/);
+  await assert.rejects(svgOf('typing', `lines=${'a;'.repeat(9)}`), /at most 8/);
+  assert.doesNotMatch(await svgOf('typing', 'motion=false'), /<animate/);
+});
+
+test('fitting text never splits a character and keeps short text unchanged', () => {
+  assert.deepEqual(fitText('short', 12, 200), { text: 'short', size: 12 });
+  const family = '\u{1F468}‍\u{1F469}‍\u{1F467}';
+  const fit = fitText(`${family.repeat(30)}`, 12, 100, 10);
+  assert.ok(fit.text.endsWith('…'));
+  assert.ok(graphemes(fit.text.slice(0, -1)).every((g) => g === family));
+  assert.ok(textWidth(fit.text, fit.size) <= 100);
+});
+
+test('calendar summary is validated as all or nothing', () => {
+  const base = { login: 'x', total: 1, days: [{ date: '2026-01-01', count: 1, level: 4 as const }] };
+  assert.deepEqual(validateCalendar(base, 'x').summary, undefined);
+  const summary = { commits: 1, pullRequests: 2, issues: 3, reviews: 4, private: 5 };
+  assert.deepEqual(validateCalendar({ ...base, summary }, 'x').summary, summary);
+  for (const bad of [{ ...summary, commits: -1 }, { ...summary, issues: 1.5 }, { commits: 1 }, null])
+    assert.throws(() => validateCalendar({ ...base, summary: bad as never }, 'x'), DataError);
+});
+
+test('gallery script parses, and the gallery offers every theme and new parameter', async () => {
+  assert.doesNotThrow(() => new Function(galleryClientScript));
+  const html = await (await handle(request('/'), { provider, defaultUsername: 'octo-cat' })).text();
+  for (const name of [...themeNames, 'auto'])
+    assert.ok(html.includes(`>${name}<`) || html.includes(`value="${name}"`), name);
+  for (const name of ['show', 'locale', 'levels', 'hide_title', 'pause', 'lines', 'bg'])
+    assert.ok(html.includes(`data-param="${name}"`), name);
+  assert.ok(html.includes('octo-cat'));
+  const none = await (await handle(request('/'), { provider })).text();
+  assert.match(none, /<input id="username" value=""/, 'no built-in username');
+});
+
+test('registry rejects malformed new parameter kinds', () => {
+  const base: Component = {
+    id: 'kinds',
+    title: 'Kinds',
+    formats: ['svg'],
+    requiresProfile: false,
+    render: () => ({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }),
+  };
+  const bad = [
+    { c: { type: 'color', label: 'C', default: 'FFF' } },
+    { c: { type: 'color', label: 'C', default: 'red' } },
+    { s: { type: 'set', label: 'S', default: 'b,a', values: ['a', 'b'] } },
+    { s: { type: 'set', label: 'S', default: '', values: ['A'] } },
+    { s: { type: 'set', label: 'S', default: '', values: [] } },
+    { g: { type: 'boolean', label: 'G', default: false, group: 'other' } },
+    { f: { type: 'boolean', label: 'F', default: false, formats: ['jpeg'] } },
+    { f: { type: 'boolean', label: 'F', default: false, formats: [] } },
+  ];
+  for (const parameters of bad)
+    assert.throws(
+      () => new Registry().register({ ...base, parameters } as unknown as Component),
+      JSON.stringify(parameters),
+    );
+  const good = new Registry().register({
+    ...base,
+    parameters: {
+      c: { type: 'color', label: 'C', default: 'ffffff' },
+      s: { type: 'set', label: 'S', default: 'a,b', values: ['a', 'b'], group: 'content' },
+      f: { type: 'boolean', label: 'F', default: false, formats: ['svg'] },
+    },
+  });
+  assert.ok(resolveImage(new URL('https://forge.test/api/kinds?s=b'), { registry: good }));
+});
+
+test('CLI accepts bare and negated booleans, dash values and folders, and refuses a mismatched extension', () => {
+  const render = (args: string[]) => {
+    const invocation = parseInvocation(registry, args);
+    assert.equal(invocation.kind, 'render');
+    return invocation as Extract<typeof invocation, { kind: 'render' }>;
+  };
+  assert.equal(render(['typing', '--cursor']).options.params?.cursor, true);
+  assert.equal(render(['typing', '--no-motion']).options.params?.motion, false);
+  assert.equal(render(['typing', '--motion', 'false']).options.params?.motion, false);
+  assert.equal(render(['typing', '--text', '-dash']).options.params?.text, '-dash');
+  assert.equal(render(['typing', '--out', 'images/']).out, 'images/typing.svg');
+  assert.equal(render(['balote', '--format', 'gif', '--out', 'x.GIF']).out, 'x.GIF');
+  assert.throws(() => parseInvocation(registry, ['typing', '--out', 'x.png']), InputError);
+  assert.throws(() => parseInvocation(registry, ['typing', '--text']), InputError);
+  assert.throws(() => parseInvocation(registry, ['typing', '--nope', '1']), InputError);
+  assert.throws(() => parseInvocation(registry, ['typing', '--no-text']), InputError);
+});
+
+test('an empty calendar says so on the snake, and a bad cache namespace keeps health readable', async () => {
+  const empty: DataProvider = {
+    ...provider,
+    calendar: async () => ({ login: 'Octo-Cat', total: 0, days: [] }),
+  };
+  assert.ok(texts(await svgOf('snake', 'username=octo-cat', empty)).includes(messages('en').noDays));
+  const env = {
+    CACHE_NAMESPACE: 'invalid space',
+    ASSETS: { fetch: async () => new Response('', { status: 404 }) },
+  };
+  const ctx = { waitUntil() {} };
+  const health = await worker.fetch(request('/health'), env, ctx);
+  assert.equal(health.status, 503);
+  assert.equal(((await health.json()) as { ok: boolean }).ok, false);
+  const image = await worker.fetch(request('/api/typing'), env, ctx);
+  assert.equal(image.status, 503);
+  assert.equal(image.headers.get('content-type'), 'image/svg+xml');
+});
+
+test('choices match regardless of case and share the canonical cache key', () => {
+  const c = registry.get('languages')!;
+  const a = registry.options(
+    'languages',
+    new URLSearchParams('username=octo-cat&theme=Dark&layout=COMPACT&locale=zh-cn&hide_title=TRUE'),
+  );
+  const b = registry.options(
+    'languages',
+    new URLSearchParams('username=octo-cat&theme=dark&layout=compact&locale=zh-CN&hide_title=true'),
+  );
+  assert.equal(a.theme, 'dark');
+  assert.equal(a.params?.locale, 'zh-CN');
+  assert.equal(canonicalParams(c, a).toString(), canonicalParams(c, b).toString());
+  assert.equal(registry.options('balote', new URLSearchParams('format=GIF')).format, 'gif');
+  assert.throws(
+    () => registry.options('languages', new URLSearchParams('username=x&layout=wide')),
+    InputError,
+  );
+});
+
+test('options a component does not use are ignored, whatever their value', () => {
+  // username on a component without profile data, and a repeated GIF-only option on a PNG.
+  assert.equal(registry.options('typing', new URLSearchParams('username=bad--name')).username, undefined);
+  assert.doesNotThrow(() => registry.options('balote', new URLSearchParams('format=png&frames=2&frames=3')));
+  assert.throws(
+    () => registry.options('balote', new URLSearchParams('format=gif&frames=2&frames=3')),
+    /Duplicate parameter: frames/,
+  );
+  assert.throws(() => registry.options('stats', new URLSearchParams('username=bad--name')), /username/);
+});
+
+test('error cards follow the theme in any case', async () => {
+  assert.match(await imageError('x', 400, undefined, 'DARK').text(), new RegExp(themes.dark.bg));
+  assert.match(await imageError('x', 400, undefined, ' Dracula ').text(), new RegExp(themes.dracula.bg));
+});
+
+test('theme=auto renames ids in tags only, including SMIL references, never in text', async () => {
+  const text = 'see url(#typing) and href="#typing" here';
+  const out = await registry.render('typing', {
+    options: registry.options('typing', new URLSearchParams({ theme: 'auto', text: text.slice(0, 40) })),
+  });
+  const body = String(out.body);
+  assert.ok(!body.includes('pf-dark-typing) and'), 'text in the dark copy is left as written');
+  const merged = mergeColorSchemes(
+    '<svg width="1"><rect id="a"/><animate begin="a.end; 1s" href="#a"/><text>url(#a) a.end</text></svg>',
+    '<svg width="1"><rect id="a"/><animate begin="a.end; 1s" href="#a"/><text>url(#a) a.end</text></svg>',
+  );
+  const dark = merged.slice(merged.indexOf('pf-scheme-dark">'));
+  assert.match(dark, /<rect id="pf-dark-a"\/>/);
+  assert.match(dark, /begin="pf-dark-a\.end; 1s" href="#pf-dark-a"/);
+  assert.match(dark, /<text>url\(#a\) a\.end<\/text>/);
+});
+
+test('enum choices may not differ only in case', () => {
+  const component: Component = {
+    id: 'case-fixture',
+    title: 'Case fixture',
+    formats: ['svg'],
+    requiresProfile: false,
+    parameters: { mode: { type: 'enum', label: 'Mode', default: 'A', values: ['A', 'a'] } },
+    render: () => ({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }),
+  };
+  assert.throws(() => new Registry().register(component), /Invalid enum schema: mode/);
+});
+
+test('theme=auto on a pre-built scene explains what to write instead', async () => {
+  const res = await handle(new Request('https://forge.test/api/balote?theme=auto&format=svg'), {
+    assets: { fetch: async () => new Response('') },
+  });
+  assert.equal(res.status, 422);
+  const body = await res.text();
+  assert.match(body, /theme=light and theme=dark in a &lt;picture&gt;/);
+  assert.ok(!body.includes('<picture>'));
+});

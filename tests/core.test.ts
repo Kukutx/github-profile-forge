@@ -30,8 +30,20 @@ test('registry and validated options', async () => {
   assert.equal(escapeXml('<x>&"'), '&lt;x&gt;&amp;&quot;');
 });
 test('streak handles gaps, yesterday grace, and UTC month boundaries', () => {
-  assert.deepEqual(streaks(sample.days, '2026-01-05'), { current: 1, longest: 2 });
-  assert.deepEqual(streaks(sample.days, '2026-01-07'), { current: 0, longest: 2 });
+  assert.deepEqual(streaks(sample.days, '2026-01-05'), {
+    current: 1,
+    longest: 2,
+    currentStart: '2026-01-04',
+    currentEnd: '2026-01-04',
+    longestStart: '2026-01-01',
+    longestEnd: '2026-01-02',
+  });
+  assert.deepEqual(streaks(sample.days, '2026-01-07'), {
+    current: 0,
+    longest: 2,
+    longestStart: '2026-01-01',
+    longestEnd: '2026-01-02',
+  });
   assert.deepEqual(
     streaks(
       [
@@ -40,7 +52,14 @@ test('streak handles gaps, yesterday grace, and UTC month boundaries', () => {
       ],
       '2026-02-01',
     ),
-    { current: 2, longest: 2 },
+    {
+      current: 2,
+      longest: 2,
+      currentStart: '2026-01-31',
+      currentEnd: '2026-02-01',
+      longestStart: '2026-01-31',
+      longestEnd: '2026-02-01',
+    },
   );
   assert.equal(contributionLevel(0, 10), 0);
   assert.equal(contributionLevel(10, 10), 4);

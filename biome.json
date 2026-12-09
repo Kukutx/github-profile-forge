@@ -6,7 +6,13 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!public/generated", "!src/engine/pixel-plays-*.mjs", "!package-lock.json"]
+    "includes": [
+      "**",
+      "!public/generated",
+      "!docs/parameters.md",
+      "!src/engine/pixel-plays-*.mjs",
+      "!package-lock.json"
+    ]
   },
   "formatter": {
     "enabled": true,
@@ -25,7 +31,7 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "style": {
         "noNonNullAssertion": "off"
       }

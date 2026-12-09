@@ -1,4 +1,4 @@
-import type { CalendarData, ContributionDay, RenderContext, ParameterSpec } from './types.ts';
+import type { CalendarData, ContributionDay, RenderContext, RenderOptions, ParameterSpec } from './types.ts';
 import { InputError } from './options.ts';
 import { contributionLevel } from './statistics.ts';
 export const yearParameter = {
@@ -8,7 +8,7 @@ export const yearParameter = {
   maxLength: 7,
   pattern: '^(rolling|20[0-9]{2})$',
 } as const satisfies ParameterSpec;
-export function requestedYear(context: RenderContext): number | undefined {
+export function requestedYear(context: { options: Pick<RenderOptions, 'params'> }): number | undefined {
   const raw = context.options.params?.year ?? 'rolling';
   if (raw === 'rolling') return undefined;
   const year = Number(raw);
@@ -24,8 +24,9 @@ export async function calendarFor(c: RenderContext): Promise<CalendarData> {
   if (year !== undefined) throw new InputError('Selected provider does not support historical years');
   return provider.profile(username);
 }
-export function periodLabel(p: CalendarData) {
-  return p.year === undefined ? 'past year' : String(p.year);
+/** The calendar period: the year, or the rolling period in the given words (English by default). */
+export function periodLabel(p: CalendarData, pastYear = 'past year') {
+  return p.year === undefined ? pastYear : String(p.year);
 }
 export function periodEnd(p: CalendarData) {
   const today = new Date().toISOString().slice(0, 10);
@@ -43,8 +44,10 @@ export function calendarGrid(days: readonly ContributionDay[]): {
   cells: CalendarCell[];
   weeks: number;
   totals: number[];
+  /** The first displayed day (YYYY-MM-DD) of each week column: its Sunday, or the period's first day. */
+  weekStarts: string[];
 } {
-  if (!days.length) return { cells: [], weeks: 0, totals: [] };
+  if (!days.length) return { cells: [], weeks: 0, totals: [], weekStarts: [] };
   const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date)),
     first = Date.parse(`${sorted[0].date}T00:00:00Z`),
     last = Date.parse(`${sorted.at(-1)!.date}T00:00:00Z`);
@@ -68,5 +71,24 @@ export function calendarGrid(days: readonly ContributionDay[]): {
       weekday,
     });
   }
-  return { cells, weeks, totals };
+  const weekStarts = totals.map((_, w) =>
+    new Date(Math.max(first, start + w * 7 * DAY)).toISOString().slice(0, 10),
+  );
+  return { cells, weeks, totals, weekStarts };
+}
+/**
+ * Columns that start a new month, for month labels: the first column showing the month. When two labels
+ * would sit within `gap` columns, the earlier (partial) month is dropped, as GitHub does.
+ */
+export function monthColumns(weekStarts: readonly string[], gap = 3): { week: number; date: string }[] {
+  const out: { week: number; date: string }[] = [];
+  let previous = '';
+  weekStarts.forEach((date, week) => {
+    const month = date.slice(0, 7);
+    if (month === previous) return;
+    previous = month;
+    if (out.length && week - out[out.length - 1].week < gap) out.pop();
+    out.push({ week, date });
+  });
+  return out;
 }

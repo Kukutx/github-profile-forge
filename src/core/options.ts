@@ -1,12 +1,12 @@
 import { formats, themeNames } from './types.ts';
-import type { Component, Format, RenderOptions, ThemeName, ParameterSpec, ParameterValue } from './types.ts';
+import type { Component, Format, RenderOptions, ThemeMode, ParameterSpec, ParameterValue } from './types.ts';
 export class InputError extends Error {}
 export const MAX_QUERY_LENGTH = 4096;
-export const MAX_PARAMETERS = 16;
+export const MAX_PARAMETERS = 24;
 export const sceneParameters = {
   seed: { type: 'integer', label: 'Random seed', default: 1, min: 0, max: 4294967295 },
-  frames: { type: 'integer', label: 'GIF frames', default: 32, min: 2, max: 48 },
-  fps: { type: 'integer', label: 'Frames per second', default: 8, min: 4, max: 12 },
+  frames: { type: 'integer', label: 'GIF frames', default: 32, min: 2, max: 48, formats: ['gif'] },
+  fps: { type: 'integer', label: 'Frames per second', default: 8, min: 4, max: 12, formats: ['gif'] },
   start: { type: 'integer', label: 'Start time (seconds)', default: 0, min: 0, max: 48 },
 } as const satisfies Record<string, ParameterSpec>;
 export function isUsername(value: unknown): value is string {
@@ -25,26 +25,63 @@ export function parseValue(name: string, spec: ParameterSpec, raw: string | null
   if (raw === null) return spec.default;
   if (spec.type === 'integer') return integer(raw, name, spec.min, spec.max);
   if (spec.type === 'boolean') {
-    if (raw === 'true' || raw === '1') return true;
-    if (raw === 'false' || raw === '0') return false;
+    const value = raw.toLowerCase();
+    if (value === 'true' || value === '1') return true;
+    if (value === 'false' || value === '0') return false;
     throw new InputError(`${name} must be true or false`);
   }
   if (spec.type === 'enum') {
-    if (!spec.values.includes(raw)) throw new InputError(`Invalid ${name}`);
-    return raw;
+    // Choices match regardless of case and normalize to their declared spelling.
+    const value = spec.values.find((v) => v.toLowerCase() === raw.toLowerCase());
+    if (value === undefined) throw new InputError(`Invalid ${name}`);
+    return value;
   }
+  if (spec.type === 'color') {
+    const color = normalizeColor(raw);
+    if (color === undefined)
+      throw new InputError(`${name} must be a hex color such as 0969da, or transparent`);
+    return color;
+  }
+  if (spec.type === 'set') return normalizeSet(name, spec.values, raw);
   if (raw.length > spec.maxLength || (spec.pattern && !new RegExp(spec.pattern, 'u').test(raw)))
     throw new InputError(`Invalid ${name}`);
   return raw;
 }
-function common(params: URLSearchParams, defaultFormat: Format): RenderOptions {
-  const username = params.get('username') || undefined;
+/**
+ * Accepts 3, 4, 6 or 8 hex digits with an optional '#', or 'transparent'. Returns lowercase rrggbb or
+ * rrggbbaa without '#', '' for an empty value (keep the theme color), or undefined when invalid.
+ */
+export function normalizeColor(raw: string): string | undefined {
+  const value = raw.trim().toLowerCase();
+  if (value === '') return '';
+  if (value === 'transparent') return '00000000';
+  const match = /^#?([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(value);
+  if (!match) return undefined;
+  let hex = match[1];
+  if (hex.length <= 4) hex = [...hex].map((c) => c + c).join('');
+  return hex.length === 8 && hex.endsWith('ff') ? hex.slice(0, 6) : hex;
+}
+function normalizeSet(name: string, values: readonly string[], raw: string): string {
+  const chosen = new Set<string>();
+  for (const part of raw.split(',')) {
+    const value = part.trim().toLowerCase();
+    if (value === '') continue;
+    if (!values.includes(value)) throw new InputError(`Invalid ${name} value: ${value.slice(0, 40)}`);
+    chosen.add(value);
+  }
+  return values.filter((value) => chosen.has(value)).join(',');
+}
+/** Theme names a request may use: every catalog theme, and 'auto' for SVG output. */
+export const themeModes: readonly ThemeMode[] = Object.freeze([...themeNames, 'auto'] as ThemeMode[]);
+function common(params: URLSearchParams, defaultFormat: Format, readUsername = true): RenderOptions {
+  const username = (readUsername && params.get('username')) || undefined;
   if (username && !isUsername(username)) throw new InputError('Invalid GitHub username');
-  const theme = params.get('theme') ?? 'light',
-    format = params.get('format') ?? defaultFormat;
-  if (!themeNames.includes(theme as ThemeName)) throw new InputError('Invalid theme');
+  const theme = (params.get('theme') ?? 'light').toLowerCase(),
+    format = (params.get('format') ?? defaultFormat).toLowerCase();
+  if (!themeModes.includes(theme as ThemeMode)) throw new InputError('Invalid theme');
   if (!formats.includes(format as Format)) throw new InputError('Invalid format');
-  return { username, theme: theme as ThemeName, format: format as Format, seed: 1, frames: 32 };
+  if (theme === 'auto' && format !== 'svg') throw new InputError('theme=auto needs SVG output');
+  return { username, theme: theme as ThemeMode, format: format as Format, seed: 1, frames: 32 };
 }
 // Compatibility helper for existing SDK callers. Use componentOptions for new components.
 export function optionsFrom(params: URLSearchParams, defaultFormat: Format = 'svg'): RenderOptions {
@@ -69,17 +106,26 @@ export function componentOptions(component: Component, params: URLSearchParams):
       ...(component.requiresProfile ? ['username'] : []),
       ...Object.keys(schema),
     ]),
-    seen = new Set<string>();
+    seen = new Set<string>(),
+    requested = (params.get('format') ?? component.defaultFormat ?? component.formats[0]).toLowerCase(),
+    applies = (key: string) => !schema[key]?.formats || schema[key].formats.includes(requested as Format);
+  // Unknown names are ignored, as image services commonly do: README authors add cache busters such
+  // as v=2 and paste parameters from other tools. They never reach the cache key. So are parameters
+  // for another format, such as GIF frames on a PNG.
   for (const [key] of params) {
-    if (!allowed.has(key)) throw new InputError(`Unknown parameter: ${key.slice(0, 40)}`);
+    if (!allowed.has(key) || !applies(key)) continue;
     if (seen.has(key)) throw new InputError(`Duplicate parameter: ${key}`);
     seen.add(key);
   }
-  const base = common(params, component.defaultFormat ?? component.formats[0]);
+  const base = common(params, component.defaultFormat ?? component.formats[0], component.requiresProfile);
   if (!component.formats.includes(base.format)) throw new InputError('Unsupported output format');
   if (component.requiresProfile && !base.username) throw new InputError('username is required');
   const extra: Record<string, ParameterValue> = Object.create(null);
-  for (const [name, spec] of Object.entries(schema)) extra[name] = parseValue(name, spec, params.get(name));
+  for (const [name, spec] of Object.entries(schema))
+    extra[name] =
+      spec.formats && !spec.formats.includes(base.format)
+        ? spec.default
+        : parseValue(name, spec, params.get(name));
   const normalized = Object.freeze({
     ...base,
     username: base.username?.toLowerCase(),
@@ -117,7 +163,8 @@ export function canonicalParams(component: Component, options: RenderOptions): U
   return out;
 }
 export function assetPath(component: Component, options: RenderOptions): string | undefined {
-  if (component.execution !== 'pre-rendered' || component.requiresProfile) return undefined;
+  if (component.execution !== 'pre-rendered' || component.requiresProfile || options.theme === 'auto')
+    return undefined;
   for (const [name, spec] of Object.entries(component.parameters ?? {}))
     if (valueFor(name, spec, options) !== spec.default) return undefined;
   return `/generated/${component.id}-${options.theme}.${options.format}`;

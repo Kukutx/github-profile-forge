@@ -9,9 +9,11 @@ import {
 import type { Registry } from '../core/registry.ts';
 import { GitHubError } from '../providers/github.ts';
 import { DataError } from '../core/data.ts';
-import type { Component, RenderOptions, DataSource } from '../core/types.ts';
+import type { Component, RenderOptions, DataSource, ThemeName } from '../core/types.ts';
 import { gallery } from './gallery.ts';
-import { svg, escapeXml } from '../renderers/svg.ts';
+import { svg, escapeXml, textWidth } from '../renderers/svg.ts';
+import { theme as palette, themeNames } from '../themes/index.ts';
+import { mergeColorSchemes } from '../core/registry.ts';
 export interface Runtime {
   registry?: Registry;
   provider?: DataSource;
@@ -19,6 +21,8 @@ export interface Runtime {
   profileAllowlist?: ReadonlySet<string>;
   cacheNamespace?: string;
   assets?: { fetch(request: Request): Promise<Response> };
+  /** Username the gallery fills in on a first visit. */
+  defaultUsername?: string;
 }
 export interface ImageRequest {
   component: Component;
@@ -35,24 +39,53 @@ export function json(value: unknown, status = 200) {
     headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
   });
 }
-export function imageError(message: string, status: number, retryAfter?: number) {
+/** Split a message into at most three lines that fit the error card. */
+function wrap(message: string, width: number, size: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of message.split(/\s+/).filter(Boolean)) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && textWidth(next, size) > width) {
+      lines.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) lines.push(line);
+  if (lines.length > 3) lines.splice(2, lines.length, `${lines.slice(2).join(' ').slice(0, 60)}…`);
+  return lines.length ? lines : [''];
+}
+function errorCard(message: string, name: ThemeName): string {
+  const t = palette(name);
+  const lines = wrap(message, 448, 12);
+  const height = 50 + 18 * lines.length;
+  return svg(
+    480,
+    height,
+    `ProfileForge error: ${message}`,
+    `<rect x=".5" y=".5" width="479" height="${height - 1}" rx="8" fill="${t.bg}" stroke="${t.border}"/>` +
+      `<text x="16" y="27" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="600" fill="${t.fg}">ProfileForge</text>` +
+      lines
+        .map(
+          (text, i) =>
+            `<text x="16" y="${50 + 18 * i}" font-family="system-ui, -apple-system, sans-serif" font-size="12" fill="${t.muted}">${escapeXml(text)}</text>`,
+        )
+        .join(''),
+  );
+}
+/** An error as an image, in the requested theme when it is known; never cached. */
+export function imageError(message: string, status: number, retryAfter?: number, requestedTheme?: string) {
+  const theme = requestedTheme?.trim().toLowerCase();
   const headers: Record<string, string> = {
     'Content-Type': 'image/svg+xml',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
   };
   if (retryAfter) headers['Retry-After'] = String(retryAfter);
-  return new Response(
-    svg(
-      480,
-      70,
-      'ProfileForge error',
-      '<rect width="480" height="70" rx="8" fill="#fff" stroke="#d0d7de"/><text x="16" y="27" font-family="sans-serif" font-size="14" font-weight="bold">ProfileForge</text><text x="16" y="50" font-family="sans-serif" font-size="12">' +
-        escapeXml(message.slice(0, 70)) +
-        '</text>',
-    ),
-    { status, headers },
-  );
+  const body =
+    theme === 'auto'
+      ? mergeColorSchemes(errorCard(message, 'light'), errorCard(message, 'dark'))
+      : errorCard(message, themeNames.includes(theme as ThemeName) ? (theme as ThemeName) : 'light');
+  return new Response(body, { status, headers });
 }
 export function resolveImage(url: URL, runtime: Runtime): ImageRequest | undefined {
   const match = /^\/api\/([a-z][a-z0-9-]{0,63})$/.exec(url.pathname);
@@ -70,7 +103,12 @@ export function resolveImage(url: URL, runtime: Runtime): ImageRequest | undefin
   if (component.execution === 'compute' && !runtime.allowPixelRender)
     throw new GitHubError('Compute-heavy component is disabled on this deployment', 422);
   if (component.execution === 'pre-rendered' && !runtime.allowPixelRender && !asset)
-    throw new GitHubError('Custom pixel rendering is disabled on this deployment', 422);
+    throw new GitHubError(
+      options.theme === 'auto'
+        ? 'theme=auto is not built for this scene here; use theme=light and theme=dark in a <picture>'
+        : 'Custom pixel rendering is disabled on this deployment',
+      422,
+    );
   if (component.execution === 'pre-rendered' && !runtime.allowPixelRender && !runtime.assets)
     throw new GitHubError('Pre-rendered asset binding is unavailable', 503);
   const key = new URL(url.origin + url.pathname);
@@ -79,7 +117,7 @@ export function resolveImage(url: URL, runtime: Runtime): ImageRequest | undefin
   if (runtime.cacheNamespace) key.searchParams.set('__pf_namespace', runtime.cacheNamespace);
   return { component, options, asset, key };
 }
-export function asError(error: unknown): Response {
+export function asError(error: unknown, theme?: string): Response {
   const status =
     error instanceof InputError
       ? 400
@@ -90,7 +128,25 @@ export function asError(error: unknown): Response {
     error instanceof InputError || error instanceof GitHubError || error instanceof DataError
       ? error.message
       : 'Unable to render component';
-  return imageError(message, status, error instanceof GitHubError ? error.retryAfter : undefined);
+  return imageError(message, status, error instanceof GitHubError ? error.retryAfter : undefined, theme);
+}
+/**
+ * GitHub's image proxy (camo) replaces any non-2xx response with a broken image, so a README would never
+ * show why an image failed. For the proxy, error images are sent as 200 (still uncached), with the real
+ * status in X-ProfileForge-Status. Other clients get the real status.
+ */
+export function displayable(request: Request, response: Response): Response {
+  if (response.status < 400 || !/\bgithub-camo\b/i.test(request.headers.get('user-agent') ?? ''))
+    return response;
+  if (!response.headers.get('content-type')?.startsWith('image/')) return response;
+  const headers = new Headers(response.headers);
+  headers.set('X-ProfileForge-Status', String(response.status));
+  headers.set('Cache-Control', 'no-store');
+  return new Response(response.body, { status: 200, headers });
+}
+/** Final step for every response: conditional requests, HEAD, then proxy-friendly errors. */
+export function deliver(request: Request, response: Response): Response {
+  return conditionalResponse(request, displayable(request, response));
 }
 export function imageContentType(format: string): string {
   return format === 'svg' ? 'image/svg+xml' : `image/${format}`;
@@ -137,7 +193,7 @@ export async function renderImage(resolved: ImageRequest, runtime: Runtime): Pro
     headers.set('etag', `"${[...digest].map((n) => n.toString(16).padStart(2, '0')).join('')}"`);
     return new Response(result.body, { headers });
   } catch (error) {
-    return asError(error);
+    return asError(error, options.theme);
   }
 }
 /** Entity tags can contain commas inside the quoted opaque tag. */
@@ -182,6 +238,7 @@ export async function handle(request: Request, runtime: Runtime = {}): Promise<R
         gallery(registry, {
           customPixels: runtime.allowPixelRender === true,
           profileAvailable: !!runtime.provider,
+          defaultUsername: runtime.defaultUsername,
         }),
         {
           headers: {
@@ -206,7 +263,7 @@ export async function handle(request: Request, runtime: Runtime = {}): Promise<R
       response = resolved ? await renderImage(resolved, runtime) : json({ error: 'Not found' }, 404);
     }
   } catch (error) {
-    response = asError(error);
+    response = asError(error, url.searchParams.get('theme') ?? undefined);
   }
-  return conditionalResponse(request, response);
+  return deliver(request, response);
 }

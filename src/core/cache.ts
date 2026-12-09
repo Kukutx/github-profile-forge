@@ -11,7 +11,7 @@ export interface CacheOptions {
 export function memoizeValue<T>(
   load: (key: string) => Promise<T>,
   options: CacheOptions = {},
-): (key: string) => Promise<T> {
+): ((key: string) => Promise<T>) & { has(key: string): boolean } {
   const {
     ttl = 900000,
     max = 128,
@@ -36,7 +36,7 @@ export function memoizeValue<T>(
     sequence = 0;
   const generations = new Map<string, { latest: number; active: number }>();
   const copy = (value: T): T => (clone ? structuredClone(value) : value);
-  return async (key) => {
+  const get = async (key: string): Promise<T> => {
     const hit = values.get(key);
     if (hit && hit.expires > now()) {
       values.delete(key);
@@ -74,4 +74,10 @@ export function memoizeValue<T>(
       if (coalesce && pending.get(key) === task) pending.delete(key);
     }
   };
+  /** Whether a fresh value is held, without loading or reordering anything. */
+  const has = (key: string) => {
+    const hit = values.get(key);
+    return hit !== undefined && hit.expires > now();
+  };
+  return Object.assign(get, { has });
 }

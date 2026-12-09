@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
@@ -9,6 +10,26 @@ import { createNodeServer } from '../src/api/node.ts';
 import { registry } from '../src/index.ts';
 import { planAssets } from '../src/core/assets.ts';
 const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+/** CHROME_BIN when set, else the usual Chrome (or Edge, Chromium) location of this platform. */
+function chromePath(): string {
+  if (process.env.CHROME_BIN) return process.env.CHROME_BIN;
+  const env = process.env;
+  const candidates =
+    process.platform === 'win32'
+      ? [env.PROGRAMFILES, env['PROGRAMFILES(X86)'], env.LOCALAPPDATA]
+          .filter(Boolean)
+          .flatMap((base) => [
+            join(base!, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+            join(base!, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+          ])
+      : process.platform === 'darwin'
+        ? [
+            '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+            '/Applications/Chromium.app/Contents/MacOS/Chromium',
+          ]
+        : ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
+  return candidates.find((path) => existsSync(path)) ?? 'google-chrome';
+}
 const dir = await mkdtemp(join(tmpdir(), 'pf-chrome-'));
 const variants = new Map(planAssets(registry).map((v) => [v.path, v.options.format]));
 const server = createNodeServer({
@@ -28,7 +49,7 @@ server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 const chrome = spawn(
-  process.env.CHROME_BIN ?? 'google-chrome',
+  chromePath(),
   [
     '--headless=new',
     '--disable-gpu',
@@ -131,14 +152,55 @@ try {
     return false;
   })()`);
   assert.ok(loaded, 'Available preview images did not decode');
-  const update = await evaluate<{ markdown: string; url: string; valid: boolean }>(`(()=>{
+  const update = await evaluate<{ markdown: string; url: string; valid: boolean; hint: string }>(`(()=>{
     const name=document.getElementById("username"),theme=document.getElementById("theme"),card=document.querySelector('[data-component="typing"]');
     name.value="";theme.value="nord";card.querySelector('[data-param="text"]').value="Hello <world>";
     card.querySelector('[data-param="motion"]').checked=false;
     document.getElementById("global").requestSubmit();
-    return {markdown:card.querySelector("code").textContent,url:card.querySelector("img").src,valid:name.checkValidity()};
+    return {markdown:card.querySelector("code").textContent,url:card.querySelector("img").src,valid:name.checkValidity(),
+      hint:document.querySelector('[data-component="stats"] .error').textContent};
   })()`);
-  assert.equal(update.valid, false);
+  // The username is optional: cards that need one say so instead of blocking the others.
+  assert.equal(update.valid, true);
+  // This check server has no GitHub token, so data cards explain that instead.
+  assert.match(update.hint, /not configured/);
+  // A theme change applies at once, without pressing Update.
+  const switched = await evaluate<string>(`(()=>{
+    const theme=document.getElementById("theme");theme.value="dracula";theme.dispatchEvent(new Event("change"));
+    return document.querySelector('[data-component="typing"] img').src;
+  })()`);
+  assert.equal(new URL(switched).searchParams.get('theme'), 'dracula');
+  // Repeated buttons have names that tell them apart.
+  const names = await evaluate<string[]>(
+    `[...document.querySelectorAll("article button:not([role=tab])")].map(b=>b.getAttribute("aria-label")||b.textContent)`,
+  );
+  assert.equal(new Set(names).size, names.length);
+  // theme=auto on a pre-built scene where custom rendering is off: a <picture> of the light and dark
+  // files, since a merged SVG would need rendering, and the preview loads.
+  const auto = await evaluate<{ code: string; loaded: boolean }>(`(async()=>{
+    const theme=document.getElementById("theme");theme.value="auto";theme.dispatchEvent(new Event("change"));
+    const card=document.querySelector('[data-component="balote"]'),format=card.querySelector('[data-param="format"]');
+    format.value="svg";format.dispatchEvent(new Event("change",{bubbles:true}));
+    const img=card.querySelector("img");
+    for(let i=0;i<50&&!(img.complete&&img.naturalWidth>0);i++)await new Promise(r=>setTimeout(r,100));
+    return {code:card.querySelector("code").textContent,loaded:img.naturalWidth>0&&!img.hidden};
+  })()`);
+  assert.match(auto.code, /<picture>/);
+  assert.match(auto.code, /theme=dark/);
+  assert.ok(auto.loaded, 'auto preview of a pre-built scene loads');
+  // An invalid custom option: the preview shows the server's themed error card with the reason.
+  const explained = await evaluate<{ decoded: boolean; status: number; body: string }>(`(async()=>{
+    const card=document.querySelector('[data-component="typing"]'),img=card.querySelector("img");
+    card.querySelector('[data-param="text"]').value="   ";card.querySelector("form").requestSubmit();
+    for(let i=0;i<50&&!(img.complete&&img.naturalWidth>0&&img.src.includes("text="));i++)await new Promise(r=>setTimeout(r,100));
+    const response=await fetch(img.src);
+    return {decoded:img.naturalWidth>0&&!img.hidden,status:response.status,body:await response.text()};
+  })()`);
+  assert.ok(explained.decoded, 'error card is shown as the preview');
+  assert.equal(explained.status, 400);
+  assert.match(explained.body, /text is empty/);
+  await evaluate(`(()=>{const theme=document.getElementById("theme");theme.value="nord";theme.dispatchEvent(new Event("change"));
+    const card=document.querySelector('[data-component="typing"]');card.querySelector('[data-param="text"]').value="Hello <world>";card.querySelector("form").requestSubmit();})()`);
   const url = new URL(update.url);
   assert.equal(url.searchParams.get('theme'), 'nord');
   assert.equal(url.searchParams.get('text'), 'Hello <world>');
@@ -154,11 +216,24 @@ try {
     'Chrome gallery integration passed: metadata-driven controls, available image decoding, disabled previews, and independent form updates',
   );
 } finally {
+  // Ask Chrome to close with all its helper processes, then force it if it does not.
+  const exited = chrome.exitCode !== null ? Promise.resolve() : once(chrome, 'exit').then(() => {});
+  try {
+    if (socket?.readyState === WebSocket.OPEN)
+      socket.send(JSON.stringify({ id: 1e9, method: 'Browser.close' }));
+  } catch {
+    /* fall back to kill */
+  }
+  await Promise.race([exited, delay(3000)]);
   socket?.close();
-  chrome.kill();
-  if (chrome.exitCode === null && chrome.pid)
-    await Promise.race([once(chrome, 'exit'), delay(2000)]).catch(() => {});
+  if (chrome.exitCode === null && chrome.signalCode === null) {
+    chrome.kill();
+    await Promise.race([exited, delay(2000)]);
+  }
   server.closeAllConnections();
   await new Promise<void>((r) => server.close(() => r()));
-  await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  // Chrome may hold profile files briefly after exit; a leftover temp folder must not fail the check.
+  await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch((error: Error) =>
+    console.warn(`Could not remove ${dir}: ${error.message}`),
+  );
 }
