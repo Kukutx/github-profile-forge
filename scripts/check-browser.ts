@@ -10,7 +10,10 @@ import { createNodeServer } from '../src/api/node.ts';
 import { registry } from '../src/index.ts';
 import { planAssets } from '../src/core/assets.ts';
 const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-/** CHROME_BIN when set, else the usual Chrome (or Edge, Chromium) location of this platform. */
+/**
+ * CHROME_BIN when set. On Windows and macOS, where Chrome is rarely on the PATH, its usual install
+ * location (or Edge, Chromium); elsewhere google-chrome from the PATH.
+ */
 function chromePath(): string {
   if (process.env.CHROME_BIN) return process.env.CHROME_BIN;
   const env = process.env;
@@ -27,7 +30,7 @@ function chromePath(): string {
             '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
             '/Applications/Chromium.app/Contents/MacOS/Chromium',
           ]
-        : ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
+        : [];
   return candidates.find((path) => existsSync(path)) ?? 'google-chrome';
 }
 const dir = await mkdtemp(join(tmpdir(), 'pf-chrome-'));
@@ -59,8 +62,13 @@ const chrome = spawn(
     `--user-data-dir=${dir}`,
     'about:blank',
   ],
-  { stdio: 'ignore' },
+  { stdio: ['ignore', 'ignore', 'pipe'] },
 );
+// The end of Chrome's own error output, to explain a start-up failure.
+let chromeLog = '';
+chrome.stderr?.on('data', (chunk) => {
+  chromeLog = (chromeLog + String(chunk)).slice(-2000);
+});
 let chromeError: Error | undefined;
 chrome.on('error', (e) => {
   chromeError = e;
@@ -68,7 +76,7 @@ chrome.on('error', (e) => {
 let socket: WebSocket | undefined;
 try {
   let port = '';
-  for (let i = 0; i < 100 && !port; i++) {
+  for (let i = 0; i < 200 && !port; i++) {
     if (chromeError) throw chromeError;
     try {
       port = (await readFile(join(dir, 'DevToolsActivePort'), 'utf8')).split('\n')[0].trim();
@@ -76,7 +84,10 @@ try {
       await delay(100);
     }
   }
-  assert.ok(port, 'Chrome DevTools port is unavailable');
+  assert.ok(
+    port,
+    `Chrome DevTools port is unavailable (${chromePath()}${chrome.exitCode === null ? '' : `, exited ${chrome.exitCode}`}): ${chromeLog.trim()}`,
+  );
   const pages = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as {
     type: string;
     webSocketDebuggerUrl: string;

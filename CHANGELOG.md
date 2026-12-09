@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- Data cards no longer fail on most days of the week: GitHub's rolling year starts on a Sunday and can hold up to 372 days, more than the old limit of 367.
 - README images that fail now show the reason: GitHub's image proxy hid every error card as a broken image.
 - Each client has its own budget, so one client can no longer exhaust the service for everyone, and an optional shared ceiling (`GLOBAL_LIMITER`) keeps many clients together from using up the GitHub token; only GitHub requests and heavy renders count, so switching themes or languages in the gallery is never rate limited.
 - Parameters a component does not use (such as the cache buster `v=2`, `username` on the typing banner, or GIF frames on a PNG) are ignored instead of failing; choices match in any case (`theme=Dark`), error cards included.

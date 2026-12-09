@@ -10,6 +10,7 @@ import type {
   ContributionDay,
   LanguageCount,
 } from '../core/types.ts';
+import { MAX_CALENDAR_DAYS } from '../core/types.ts';
 export class GitHubError extends Error {
   readonly status: number;
   readonly retryAfter?: number;
@@ -95,7 +96,7 @@ export function normalizeCalendar(user: CalendarUser, year?: number): CalendarDa
     if (!Array.isArray(week?.contributionDays) || week.contributionDays.length > 7)
       throw new GitHubError('Invalid contribution week');
     for (const d of week.contributionDays) {
-      if (!d || !validDay(d.date) || seen.has(d.date) || days.length >= 367)
+      if (!d || !validDay(d.date) || seen.has(d.date) || days.length >= MAX_CALENDAR_DAYS)
         throw new GitHubError('Invalid or duplicate contribution date');
       seen.add(d.date);
       const n = count(d.contributionCount);
@@ -109,8 +110,11 @@ export function normalizeCalendar(user: CalendarUser, year?: number): CalendarDa
     }
   }
   days.sort((a, b) => a.date.localeCompare(b.date));
-  if (days.length > 367) throw new GitHubError('Contribution calendar exceeds annual range');
-  if (days.length > 1 && (Date.parse(days.at(-1)!.date) - Date.parse(days[0].date)) / 86400000 >= 367)
+  if (days.length > MAX_CALENDAR_DAYS) throw new GitHubError('Contribution calendar exceeds annual range');
+  if (
+    days.length > 1 &&
+    (Date.parse(days.at(-1)!.date) - Date.parse(days[0].date)) / 86400000 >= MAX_CALENDAR_DAYS
+  )
     throw new GitHubError('Contribution calendar exceeds annual range');
   const total = count(c.totalContributions);
   if (computed !== total) throw new GitHubError('Contribution total does not match daily counts');

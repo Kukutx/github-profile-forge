@@ -1,4 +1,5 @@
 import type { CalendarData, ContributionDay, RenderContext, RenderOptions, ParameterSpec } from './types.ts';
+import { MAX_CALENDAR_DAYS } from './types.ts';
 import { InputError } from './options.ts';
 import { contributionLevel } from './statistics.ts';
 export const yearParameter = {
@@ -51,7 +52,7 @@ export function calendarGrid(days: readonly ContributionDay[]): {
   const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date)),
     first = Date.parse(`${sorted[0].date}T00:00:00Z`),
     last = Date.parse(`${sorted.at(-1)!.date}T00:00:00Z`);
-  if (!Number.isFinite(first) || !Number.isFinite(last) || last - first > 367 * DAY)
+  if (!Number.isFinite(first) || !Number.isFinite(last) || last - first >= MAX_CALENDAR_DAYS * DAY)
     throw new Error('Invalid calendar range');
   const start = first - new Date(first).getUTCDay() * DAY,
     max = Math.max(1, ...sorted.map((d) => d.count));

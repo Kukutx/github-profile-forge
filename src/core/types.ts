@@ -1,5 +1,10 @@
 export type Format = 'svg' | 'png' | 'gif';
 export const formats = ['svg', 'png', 'gif'] as const;
+/**
+ * Most days a contribution calendar may hold: 54 weeks. GitHub's rolling year starts on the Sunday before
+ * the date one year ago, so it holds 366 to 372 days depending on the weekday.
+ */
+export const MAX_CALENDAR_DAYS = 54 * 7;
 import type { ThemeName } from '../themes/catalog.ts';
 export type { ThemeName } from '../themes/catalog.ts';
 export { themeNames } from '../themes/catalog.ts';

@@ -122,3 +122,41 @@ test("GraphQL's own rate-limit answer waits for the quota reset", async () => {
   assert.equal(error.status, 503);
   assert.ok(error.retryAfter! > 1700 && error.retryAfter! <= 1801, String(error.retryAfter));
 });
+
+test('a rolling year of up to 54 weeks is accepted and every calendar card stays inside its frame', async () => {
+  const { normalizeCalendar } = await import('../src/providers/github.ts');
+  const { registry } = await import('../src/index.ts');
+  // GitHub's rolling year starts on the Sunday before the date one year ago: 372 days at most.
+  const start = Date.UTC(2025, 11, 7);
+  const days = Array.from({ length: 372 }, (_, i) => ({
+    date: new Date(start + i * 86400000).toISOString().slice(0, 10),
+    contributionCount: i % 5,
+    contributionLevel: ['NONE', 'FIRST_QUARTILE', 'SECOND_QUARTILE', 'THIRD_QUARTILE', 'FOURTH_QUARTILE'][
+      i % 5
+    ],
+  }));
+  const weeks = Array.from({ length: 54 }, (_, w) => ({ contributionDays: days.slice(w * 7, w * 7 + 7) }));
+  const total = days.reduce((n, d) => n + d.contributionCount, 0);
+  const calendar = normalizeCalendar({
+    login: 'octo',
+    contributionsCollection: { contributionCalendar: { totalContributions: total, weeks } },
+  });
+  assert.equal(calendar.days.length, 372);
+  const provider = {
+    profile: async () => ({ ...calendar, followers: 1, repositories: 1, stars: 1 }),
+    calendar: async () => calendar,
+    overview: async () => ({ login: 'octo', followers: 1, repositories: 1, stars: 1 }),
+  };
+  for (const id of ['stats', 'streak', 'heatmap', 'activity', 'snake']) {
+    const options = registry.options(id, new URLSearchParams({ username: 'octo' }));
+    const svg = String((await registry.render(id, { options, provider })).body);
+    if (!['heatmap', 'activity', 'snake'].includes(id)) continue;
+    // Every cell or bar, the frame (x=0.5) aside, ends at least 8 units inside the width.
+    const width = Number(/viewBox="0 0 ([\d.]+) /.exec(svg)?.[1]);
+    const ends = Array.from(svg.matchAll(/<rect x="([\d.]+)"[^>]*? width="([\d.]+)"/g))
+      .filter((m) => m[1] !== '.5' && m[1] !== '0.5')
+      .map((m) => Number(m[1]) + Number(m[2]));
+    assert.ok(ends.length >= 54, `${id}: ${ends.length} cells`);
+    assert.ok(Math.max(...ends) <= width - 8, `${id}: a cell ends at ${Math.max(...ends)} of ${width}`);
+  }
+});

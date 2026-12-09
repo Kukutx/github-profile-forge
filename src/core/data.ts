@@ -8,6 +8,7 @@ import type {
   ContributionDay,
   LanguageCount,
 } from './types.ts';
+import { MAX_CALENDAR_DAYS } from './types.ts';
 export class DataError extends Error {
   readonly status: number;
   constructor(message: string, status = 502) {
@@ -35,7 +36,7 @@ function login(value: unknown, expected: string): string {
   return value;
 }
 export function validateCalendar(raw: CalendarData, username: string, year?: number): CalendarData {
-  if (!raw || !Array.isArray(raw.days) || raw.days.length > 367 || !nonnegative(raw.total))
+  if (!raw || !Array.isArray(raw.days) || raw.days.length > MAX_CALENDAR_DAYS || !nonnegative(raw.total))
     return bad('Invalid provider calendar');
   const name = login(raw.login, username);
   if (raw.year !== year) return bad('Provider returned an unexpected calendar period');
@@ -64,7 +65,8 @@ export function validateCalendar(raw: CalendarData, username: string, year?: num
   if (
     !nonnegative(total) ||
     total !== raw.total ||
-    (days.length > 1 && Date.parse(days.at(-1)!.date) - Date.parse(days[0].date) >= 367 * 86400000)
+    (days.length > 1 &&
+      Date.parse(days.at(-1)!.date) - Date.parse(days[0].date) >= MAX_CALENDAR_DAYS * 86400000)
   )
     return bad('Invalid provider contribution total or range');
   if (raw.summary === undefined) return { login: name, total, days, year };
