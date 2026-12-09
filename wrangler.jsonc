@@ -9,6 +9,7 @@
   "vars": {
     "ALLOW_PIXEL_RENDER": "0",
     "PROFILE_ALLOWLIST": "",
+    "DEFAULT_USERNAME": "Kukutx",
     "CACHE_NAMESPACE": "default"
   },
   "observability": {
@@ -20,6 +21,14 @@
       "namespace_id": "1489005479",
       "simple": {
         "limit": 30,
+        "period": 60
+      }
+    },
+    {
+      "name": "GLOBAL_LIMITER",
+      "namespace_id": "1489005480",
+      "simple": {
+        "limit": 120,
         "period": 60
       }
     }

@@ -1,148 +1,171 @@
 # GitHub Profile Forge
 
-An extensible TypeScript/Node.js engine for GitHub profile README images: authentic Pixel Plays dioramas, GitHub data cards, and animated decorations. The project can generate standalone image files or serve them through Cloudflare Workers.
+Images for your GitHub profile README: GitHub statistics, streaks, a contribution calendar, a contribution snake, typing banners, and two animated pixel-art scenes. Use the public instance, host your own on Cloudflare Workers, or generate files with the command line.
 
-**Try it:** the [live gallery](https://github-profile-forge.liuzhongli.workers.dev) previews every component, lets you pick a theme and options, and copies the Markdown for your README.
+**Try it:** the [live gallery](https://github-profile-forge.liuzhongli.workers.dev) previews every image, lets you choose a theme, colors, language and options, and copies the Markdown for your README.
 
 <p align="center">
   <img src="https://github-profile-forge.liuzhongli.workers.dev/api/balote?format=gif&theme=light" width="360" height="280" alt="Balote: an isometric bocce court replaying a match">
   <img src="https://github-profile-forge.liuzhongli.workers.dev/api/laundry?format=gif&theme=dark" width="360" height="280" alt="Rooftop Laundry: clothes drying in the wind on a rooftop">
 </p>
 
-## Components
+## Quick start
 
-| ID | Formats | Profile data | Description |
-| --- | --- | --- | --- |
-| balote | GIF, PNG, SVG | No | Original Balote isometric court and autonomous bocce replay |
-| laundry | GIF, PNG, SVG | No | Original Rooftop Laundry scene, clothes, wind, and weather |
-| stats | SVG | Calendar + overview | Contributions, public repositories, stars, followers |
-| streak | SVG | Calendar | Current/period-end and longest streak within the selected period |
-| heatmap | SVG | Calendar | Contribution calendar with GitHub's source activity levels |
-| activity | SVG | Calendar | Weekly contributions, including zero weeks |
-| languages | SVG | Overview | Primary language distribution by non-fork public repository count |
-| snake | SVG | Calendar | Animated serpentine traversal of the contribution calendar |
-| typing | SVG | No | Configurable animated text banner |
+1. Open the [gallery](https://github-profile-forge.liuzhongli.workers.dev), type your GitHub username and pick a theme.
+2. Adjust the options of a card, then press **Copy**.
+3. Paste the Markdown into your profile README (the repository named after your username).
 
-Balote and Laundry are autonomous scene replays, not interactive games inside README; they do not depend on profile data. They share the original software rasterizer. The snake is an independently implemented continuous traversal, not the Platane snake algorithm. Animation may restart visibly at the loop boundary. GIF color quantization is lossy when the sequence contains more than 256 colors. Simulation uses a per-scene 60 Hz fixed step; changing output FPS changes sampling rather than physics. The pixel adapter composites translucent pixels onto the selected theme for consistent PNG/SVG/GIF output.
+```md
+![GitHub stats](https://github-profile-forge.liuzhongli.workers.dev/api/stats?username=YOUR_NAME&theme=auto)
+![Streak](https://github-profile-forge.liuzhongli.workers.dev/api/streak?username=YOUR_NAME&theme=auto)
+![Contribution snake](https://github-profile-forge.liuzhongli.workers.dev/api/snake?username=YOUR_NAME&theme=dark)
+![Typing](https://github-profile-forge.liuzhongli.workers.dev/api/typing?lines=Hello%2C%20GitHub!;Nice%20to%20meet%20you&cursor=true)
+```
 
-## Local development
+`theme=auto` follows the reader's light or dark mode. The public instance is rate limited and has no uptime guarantee; for steady traffic, [host your own](#host-your-own).
+
+## Images
+
+| Image       | Formats       | Needs a username | What it shows                                                                                                              |
+| ----------- | ------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `stats`     | SVG           | Yes              | Contributions (also by kind: commits, pull requests, issues, reviews), repositories, stars, followers; you choose the rows |
+| `streak`    | SVG           | Yes              | Total contributions, current and longest streak, with their dates                                                          |
+| `heatmap`   | SVG           | Yes              | The contribution calendar with month and weekday labels                                                                    |
+| `activity`  | SVG           | Yes              | Weekly contributions as bars, including empty weeks                                                                        |
+| `languages` | SVG           | Yes              | Primary languages by number of repositories; list or compact layout                                                        |
+| `snake`     | SVG           | Yes              | A snake that eats its way through the contribution calendar                                                                |
+| `typing`    | SVG           | No               | Text typed out, one or several lines in turn, with an optional cursor                                                      |
+| `balote`    | GIF, PNG, SVG | No               | Pixel-art bocce game on a sand court, replayed automatically                                                               |
+| `laundry`   | GIF, PNG, SVG | No               | Pixel-art rooftop with washing in the wind                                                                                 |
+
+## Customize
+
+Every parameter, with its accepted values and default, is listed in [docs/parameters.md](docs/parameters.md) (generated from the code). The common ones:
+
+| Parameter                                        | Effect                                                                                                      |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| `theme`                                          | `light`, `dark`, `dimmed`, `nord`, `dracula`, `tokyonight`, `gruvbox`, `catppuccin`, `solarized`, or `auto` |
+| `bg`, `fg`, `muted`, `border`, `accent`, `snake` | Override one color: `0969da`, `#09d`, or `transparent`                                                      |
+| `levels`                                         | Five contribution colors, comma-separated, from none to most                                                |
+| `title`, `hide_title`                            | Your own title, or none                                                                                     |
+| `locale`                                         | Language of the card: `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru`             |
+| `hide_border`, `radius`                          | Frame of the card                                                                                           |
+| `year`                                           | `rolling` (the past year, default) or a calendar year such as `2025`                                        |
+
+Some examples of what each image adds:
+
+- `stats?show=commits,pull_requests,reviews,stars` shows only those rows, always in the same order.
+- `languages?limit=8&exclude=html,css&layout=compact`
+- `streak?dates=false`, `heatmap?labels=false`
+- `typing?lines=First;Second;Third&pause=2&cursor=true&font=sans-serif&center=true&width=600`
+- `balote?format=gif&bg=transparent&seed=7`
+
+Choices from a list match in any case (`theme=Dark` works). Parameters an image does not know are ignored, so you can add `&v=2` to make GitHub fetch it again.
+
+### Notes for GitHub READMEs
+
+- GitHub serves README images through its image proxy, which caches them for a while. Data cards are cached for up to 15 minutes, other images for up to an hour; add or change a dummy parameter such as `&v=2` to make GitHub fetch again (the service's own copy still expires on that schedule).
+- When an image cannot be made (a wrong username, a typo in a value), it still shows a small card with the reason, in your theme, instead of a broken image.
+- For PNG and GIF, use a `<picture>` element to switch between a light and a dark image; the gallery writes it for you when the theme is `auto`.
+- Animated SVG plays in GitHub READMEs. Readers who ask their system for reduced motion see a still image; `motion=false` makes it still for everyone.
+
+## Host your own
+
+The service runs on Cloudflare Workers (the free plan is enough for personal use).
+
+```sh
+npm ci
+npx wrangler login
+npx wrangler secret put GITHUB_TOKEN   # only for the data cards; see below
+npm run deploy
+```
+
+For the data cards, create a [classic personal access token](https://github.com/settings/tokens) **with no scopes**: it can read public profiles and nothing else. The service refuses a token with the broad `repo` scope. A fine-grained token works too, but its access cannot be checked from the API, so give it public read-only access only. When GitHub rejects the token, images say that `GITHUB_TOKEN` needs replacing.
+
+Settings, in `wrangler.jsonc` under `vars`:
+
+| Setting              | Default   | Meaning                                                                                         |
+| -------------------- | --------- | ----------------------------------------------------------------------------------------------- |
+| `PROFILE_ALLOWLIST`  | (empty)   | Comma-separated usernames allowed on data cards; empty allows everyone                          |
+| `DEFAULT_USERNAME`   | `Kukutx`  | Username the gallery fills in; empty falls back to the first allowlist entry, then to none      |
+| `ALLOW_PIXEL_RENDER` | `0`       | `1` renders custom pixel-scene options on request; `0` serves only the pre-built default scenes |
+| `CACHE_NAMESPACE`    | `default` | Change it to start with an empty edge cache                                                     |
+
+Images are cached at the edge (Cloudflare documents this cache for Workers on a custom domain). Only work that costs is rate limited: fetching a profile that is not in memory yet, and custom pixel renders. Each client gets 30 per minute (per address, IPv6 per /64, at each Cloudflare location; `RENDER_LIMITER`) and all clients together 120 per minute (`GLOBAL_LIMITER`, optional). Redrawing a loaded profile in another theme, language or color, the typing banner and the default pixel scenes are free; the scenes are built at deploy time (two scenes, nine themes, three formats). Both limits are set in `wrangler.jsonc` under `ratelimits`; change a `namespace_id` if it collides with another limiter in your account.
+
+Check a deployment locally before publishing:
+
+```sh
+npm run worker:dev          # the Worker on http://127.0.0.1:8787
+npm run worker:check        # a dry-run build
+bash scripts/smoke-worker.sh   # real HTTP checks against a local Worker (build assets first)
+GITHUB_TOKEN=your_token npm run check:github -- your-username   # the token against GitHub
+```
+
+## What the numbers mean
+
+- Calendar numbers cover the chosen period (the past year, or one calendar year), not the whole account history.
+- The current streak still counts when today has no contribution yet but yesterday did. A past year's streak ends at December 31.
+- Repository totals and stars count public repositories you own, forks included. Languages count non-fork repositories by their primary language; they are repository counts, not code size.
+- Private contributions appear only as a number, and only when the user shows them on their profile.
+- At most 2,000 repositories are read; a profile with more gets an error rather than a wrong total.
+
+## HTTP API
+
+| Route                 | Result                                         |
+| --------------------- | ---------------------------------------------- |
+| `GET /`               | The gallery                                    |
+| `GET /health`         | Version and which features are available       |
+| `GET /api/components` | Machine-readable list of images and parameters |
+| `GET /api/manifest`   | Versioned manifest: themes, formats, limits    |
+| `GET /api/:id`        | An image; `HEAD` gives its headers             |
+
+Errors use the usual status codes (400 bad input, 403 not allowed here, 404 no such user, 422 option disabled here, 429 rate limited, 502/503 GitHub or service problem), are never cached, and come as an image with the reason. GitHub's image proxy turns any error status into a broken image, so for it the image is sent with status 200 and the real status in `X-ProfileForge-Status`. Images carry ETags and answer conditional requests with 304.
+
+## Command line
 
 Requires Node.js 22.16 or newer.
 
 ```sh
 npm ci
+npm run generate                      # list the images
+npm run generate -- typing --help     # parameters of one image
+npm run generate -- typing --lines "Hello;World" --cursor --out output/
+npm run generate -- balote --format gif --bg transparent --out output/balote.gif
+GITHUB_TOKEN=your_token npm run generate -- heatmap --username your-name --year 2025 --theme dracula
+```
+
+Boolean options can be given alone (`--cursor`) or negated (`--no-motion`). Mistakes are reported in one line with exit code 2.
+
+## Development
+
+```sh
+npm ci
+npm run dev           # gallery and API on http://127.0.0.1:8787
+npm run lint          # Biome
 npm run typecheck
-npm test
-npm run test:adversarial
-npm run dev
+npm test              # unit, contract, adversarial and HTTP tests
+npm run test:browser  # the gallery in headless Chrome (finds Chrome, or set CHROME_BIN)
+npm run docs          # regenerate docs/parameters.md after changing parameters
 ```
-
-Open http://127.0.0.1:8787 for the metadata-driven gallery. Its controls, image formats and Markdown are generated from each component's declaration.
-
-```sh
-npm run generate -- --list
-npm run generate -- laundry --help
-npm run generate -- balote --format gif --out output/balote.gif
-npm run generate -- laundry --theme dark --format png --start 28 --out output/laundry.png
-npm run generate -- typing --text "Hello, GitHub!" --out output/hello.svg
-```
-
-GitHub data cards require a dedicated public-data token supplied as an environment variable (never in image URLs or committed files).
-
-```sh
-GITHUB_TOKEN=your_public_data_token npm run dev
-GITHUB_TOKEN=your_public_data_token npm run generate -- heatmap --username Kukutx --year 2025 --out output/heatmap.svg
-```
-
-Use a token without private repository access. The service rejects a classic token when the API reports the broad `repo` scope. Fine-grained token grants cannot be reliably determined from the response, so the operator must still restrict them. GitHub may expose anonymized private contribution counts when the user has enabled that public profile setting.
-
-## Deploy to Cloudflare Workers
-
-```sh
-npx wrangler login
-# Optional: needed only for GitHub data components.
-npx wrangler secret put GITHUB_TOKEN
-npm run deploy
-```
-
-The build generates all declared pre-rendered assets (currently 18 images: two scenes × three themes × three formats). By default the Worker serves these without running expensive rasterization. Custom scene parameters are available locally and in CLI; a Worker can explicitly opt in with `ALLOW_PIXEL_RENDER=1` after measuring its plan's CPU and memory budget. The project does not assume a paid plan.
-
-Dynamic profile requests use bounded, validated cache keys and completed-data caches. The Worker does not share pending upstream I/O between invocations. Its edge cache includes the deployed version and optional CACHE_NAMESPACE. Invalid cache entries or cache I/O failures are treated as misses; the limiter fails closed for dynamic misses. All uncached dynamic render requests use Cloudflare's Rate Limiting binding. Arbitrary typing banners bypass the Worker edge cache to avoid high-cardinality cache pollution. Its default budget is 30 cache misses/minute per Cloudflare location, approximate rather than a global hard quota. Set `PROFILE_ALLOWLIST` to comma-separated usernames (for example `Kukutx`) to operate a personal deployment; empty means public profile rendering. Change the rate-limiter namespace if it collides with an existing namespace in your Cloudflare account. Keep the token restricted even when using an allowlist.
-
-```sh
-npm run worker:dev
-npm run worker:check
-bash scripts/smoke-worker.sh
-```
-
-The final command assumes assets have already been built. It starts a local Worker and verifies real HTTP responses. The dry run and local tests are not evidence of production deployment. To validate a real GitHub token, run `GITHUB_TOKEN=your_public_data_token npm run check:github -- Kukutx`. CI also attempts the live check with its restricted installation token; that job is non-blocking because installation-token permissions can differ from a deployed public-data token.
-
-## README integration
-
-The public instance at `https://github-profile-forge.liuzhongli.workers.dev` can be used directly; the gallery builds these links for you. Replace the username with yours:
-
-```md
-![Balote](https://github-profile-forge.liuzhongli.workers.dev/api/balote?format=gif&theme=light)
-![Laundry](https://github-profile-forge.liuzhongli.workers.dev/api/laundry?format=gif&theme=dark)
-![GitHub stats](https://github-profile-forge.liuzhongli.workers.dev/api/stats?username=Kukutx&theme=dark)
-![Contribution snake](https://github-profile-forge.liuzhongli.workers.dev/api/snake?username=Kukutx)
-![Typing](https://github-profile-forge.liuzhongli.workers.dev/api/typing?text=Hello%20GitHub)
-```
-
-The public instance is rate limited (see above) and offers no uptime guarantee. For heavy traffic, a custom allowlist or your own token, deploy your own Worker and use its hostname instead.
-
-Alternatively generate images locally, commit them to your profile repository, and reference relative paths. GitHub's image proxy may cache dynamic images; SVG animation support must be verified on the actual profile. Use PNG/GIF or `motion=false` where a static alternative is required.
-
-## HTTP API
-
-| Route | Result |
-| --- | --- |
-| `GET /` | Component gallery |
-| `GET /health` | Service version and feature availability |
-| `GET /api/components` | Machine-readable component manifest |
-| `GET /api/:id` | Component image |
-| `HEAD /api/:id` | Image headers without body |
-
-All components support `theme=light|dark|nord` and their declared `format`. Profile components require `username`. The manifest exposes every component-specific parameter, type, default and valid range. Unknown and duplicate parameters are rejected. The following are the currently supported extras:
-
-| Component | Parameters |
-| --- | --- |
-| balote, laundry | `seed=0..4294967295`, `frames=2..48`, `fps=4..12`, `start=0..48` seconds beyond the default start |
-| stats, streak, heatmap, activity | `year=rolling` (default) or `YYYY` (2008 through current UTC year) |
-| snake | `year`, `duration=12..60`, `motion=true|false` |
-| languages | `limit=3..10` |
-| typing | `text` (80 characters), `duration=2..12`, `motion=true|false` |
-
-GitHub repository totals and stars include public owned repositories including forks; primary language counts exclude forks and repositories without a primary language. Languages are repository counts, not source-code byte proportions. Calendar statistics cover the chosen period, not lifetime activity. The current streak allows a zero contribution count today if yesterday is part of an active streak. Historical end-of-year streaks are bounded by the selected year's calendar and require a positive December 31 count. Repository pagination is bounded at 2,000 repositories; incomplete data returns an error rather than a misleading partial total.
-
-Image routes return explicit HTTP status codes (400, 403, 404, 422, 429, 502, 503). Errors are non-cacheable. Dynamic images use ETags, and valid conditional requests can receive 304.
-
-## Extend ProfileForge
 
 ```text
-src/core/         Component contract, parameter schema, registry, statistics
-src/providers/    GitHub calendar/overview adapter and bounded memoization
-src/engine/       Shared original Pixel Plays rasterizer and scene adapter
-src/renderers/    SVG, PNG, GIF encoders
-src/components/   Independent components
-src/themes/       Shared theme tokens
-src/api/          Runtime-neutral HTTP, gallery and Worker adapters
-src/cli.ts        Node generation from component metadata
-src/server.ts     Local Node preview
-scripts/          Registry-driven pre-render and Worker smoke test
-tests/            Contract, provider, rendering, HTTP, security regressions
+src/core/         Component contract, parameters, registry, statistics
+src/components/   The images; kit.ts holds what cards share
+src/providers/    GitHub data and caching
+src/engine/       Pixel-art rasterizer and scene adapter
+src/renderers/    SVG, PNG and GIF encoders, text measurement
+src/themes/       Theme palettes
+src/i18n/         Card wording in eleven languages
+src/api/          HTTP handler, gallery, Worker and Node adapters
+scripts/          Asset build, docs, Worker smoke test, browser check
+tests/            Tests
 ```
 
-Add a module implementing `Component` (or use `pixelComponent`), then register it once in `src/index.ts`. API routes, parameter validation, the manifest, gallery controls, CLI flags, and pre-rendered builds discover the declaration automatically. The base supports lightweight dynamic, pre-rendered, and opt-in compute-heavy execution. For new profile-driven or different-size pixel scenes, use `definePixelComponent` with an async context-aware scene factory. See [architecture](docs/architecture.md), [extension guide](docs/adding-components.md), and [v0.3 adversarial audit](docs/audit-v0.3.md).
+A new image is one module registered in `src/index.ts`: routes, parameter checks, the gallery, the CLI, the manifest, the docs and the pre-built assets pick it up. See the [extension guide](docs/adding-components.md) and the [architecture](docs/architecture.md).
 
 ## Credits and license
 
-ProfileForge is MIT licensed. The original software rasterizer and Balote/Rooftop Laundry scenes are adapted from [Pixel Plays](https://github.com/amirmushichge/pixel-plays), copyright (c) 2026 Amir Mushich, MIT. See [upstream license](LICENSES/Pixel-Plays.txt). The upstream browser UI, input, and audio were removed; automatic input and deterministic seeding were added. No upstream music or image assets are distributed.
+MIT licensed. The software rasterizer and the Balote and Rooftop Laundry scenes are adapted from [Pixel Plays](https://github.com/amirmushichge/pixel-plays), copyright (c) 2026 Amir Mushich, MIT; see the [upstream license](LICENSES/Pixel-Plays.txt). Its browser UI, input and audio were removed and automatic play with deterministic seeding was added; no upstream music or image assets are distributed. The snake is an independent implementation, not the Platane snake algorithm.
 
-## Verification and release policy
-
-Run `npm ci`, `npm run typecheck`, `npm test`, and `npm run build`. The adversarial suite uses deterministic input fuzzing, synthetic upstream/edge-cache faults and a test-only extension registered through all consumer surfaces. See [v0.3 audit](docs/audit-v0.3.md) for verified scope and remaining limitations. The dependency lockfile is checked in; CI uses `npm ci` and separately checks npm advisories at high severity.
-
-The versioned discovery endpoint `/api/manifest` exposes supported themes, formats, limits and component metadata. `/api/components` retains its existing array response. Alternate providers may implement calendar or overview independently; the render boundary validates returned data and isolates snapshots.
-
-Patch releases increment only the final version number unless explicitly directed otherwise. The Node preview now forwards HTTP validators. Asset publication is serialized using a local lock and stages outside the public directory. If a process is killed, inspect the lock and any backup directory before recovering; do not delete the previous successful output.
+Releases raise only the last version number unless decided otherwise; changes are listed in the [changelog](CHANGELOG.md).

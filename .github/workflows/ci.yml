@@ -16,8 +16,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26'
+          node-version: "26"
       - run: npm ci --no-audit --no-fund
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run generate -- --list
@@ -43,7 +44,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26'
+          node-version: "26"
       - run: npm run check:github -- Kukutx
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -55,7 +56,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26'
+          node-version: "26"
       - run: npm audit --audit-level=high
   portability:
     name: Node portability (${{ matrix.os }} / Node ${{ matrix.node }})
@@ -64,13 +65,13 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            node: '22'
+            node: "22"
           - os: macos-latest
-            node: '22'
+            node: "22"
           - os: ubuntu-latest
-            node: '22'
+            node: "22"
           - os: ubuntu-latest
-            node: '24'
+            node: "24"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:

@@ -12,5 +12,6 @@ public/.generated-*/
 public/.backup-*/
 
 .public-profile-forge-build.lock/
+.public-profile-forge-build.lock.recovering/
 .public-pf-stage-*/
 .public-pf-backup-*/

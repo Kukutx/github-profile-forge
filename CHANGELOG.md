@@ -1,0 +1,38 @@
+# Changelog
+
+## 0.4.3
+
+### New
+
+- Six more themes: `dimmed`, `dracula`, `tokyonight`, `gruvbox`, `catppuccin`, `solarized`, and `theme=auto`, which follows the reader's light or dark mode (SVG; the gallery writes a `<picture>` element for PNG and GIF).
+- Color overrides on every card (`bg`, `fg`, `muted`, `border`, `accent`, `snake`, five `levels`), `title`, `hide_title`, `hide_border` and `radius`.
+- Cards in eleven languages (`locale`), with numbers and dates in the reader's format.
+- `stats`: choose the rows with `show`, including contributions by kind (commits, pull requests, issues, reviews, private).
+- `streak` shows the dates of the current and longest streak; `heatmap` has month and weekday labels; `activity` has month labels; `languages` has `exclude` and a compact layout.
+- `typing`: several lines in turn (`lines`), `pause`, a blinking cursor, font, size, centering and banner size.
+- Pixel scenes take a background color or `transparent` (GIF transparency included).
+- `docs/parameters.md`, generated from the code, lists every parameter.
+
+### Fixed
+
+- Data cards no longer fail on most days of the week: GitHub's rolling year starts on a Sunday and can hold up to 372 days, more than the old limit of 367.
+- README images that fail now show the reason: GitHub's image proxy hid every error card as a broken image.
+- Each client has its own budget, so one client can no longer exhaust the service for everyone, and an optional shared ceiling (`GLOBAL_LIMITER`) keeps many clients together from using up the GitHub token; only GitHub requests and heavy renders count, so switching themes or languages in the gallery is never rate limited.
+- Parameters a component does not use (such as the cache buster `v=2`, `username` on the typing banner, or GIF frames on a PNG) are ignored instead of failing; choices match in any case (`theme=Dark`), error cards included.
+- GIF-only `frames` and `fps` no longer fail or split the cache for PNG and SVG.
+- Long logins, titles and language names stay inside their card; language shares add up to 100%.
+- Text in Cyrillic, Greek, accented Latin and emoji is no longer stretched in the typing banner; right-to-left text is revealed from the right; empty text is refused.
+- A rejected or refused GitHub token says so, and only real rate limits are reported as such; rate limits wait for GitHub's reset time or `Retry-After` (seconds or a date); a repository created during reading asks for a retry.
+- A build killed half-way no longer blocks later builds, and two builds that find its lock never run at once; the error names the lock.
+- The CLI reports mistakes in one line, accepts `--cursor` and `--no-motion`, values starting with `-`, an output folder, and refuses a file extension that does not match the format.
+- `scripts/smoke-worker.sh` and `npm run test:browser` work on Windows and leave no processes behind.
+- An empty calendar says so on the snake card; `/health` stays JSON when the cache namespace is misconfigured.
+- `theme=auto` leaves text that looks like an id reference alone; on a pixel scene where custom rendering is off it says to use a `<picture>`, which the gallery now writes.
+- The gallery no longer has a built-in username (set `DEFAULT_USERNAME`), applies theme changes at once, and names its repeated buttons for screen readers.
+
+### Development
+
+- Biome formats and lints the code (`npm run lint`, also in CI).
+- Tests no longer hard-code the number of components or themes.
+
+Earlier releases are described in the git history.
