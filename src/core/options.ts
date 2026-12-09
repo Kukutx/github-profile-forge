@@ -80,7 +80,10 @@ function common(params: URLSearchParams, defaultFormat: Format, readUsername = t
     format = (params.get('format') ?? defaultFormat).toLowerCase();
   if (!themeModes.includes(theme as ThemeMode)) throw new InputError('Invalid theme');
   if (!formats.includes(format as Format)) throw new InputError('Invalid format');
-  if (theme === 'auto' && format !== 'svg') throw new InputError('theme=auto needs SVG output');
+  if (theme === 'auto' && format !== 'svg')
+    throw new InputError(
+      'theme=auto needs SVG; for PNG or GIF use theme=light and theme=dark in a <picture>',
+    );
   return { username, theme: theme as ThemeMode, format: format as Format, seed: 1, frames: 32 };
 }
 // Compatibility helper for existing SDK callers. Use componentOptions for new components.

@@ -23,7 +23,13 @@ export interface WorkerEnv {
   DEFAULT_USERNAME?: string;
   VERSION_METADATA?: { id: string };
   ASSETS: { fetch(request: Request): Promise<Response> };
-  RENDER_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  /** Budget per client for costly work (see costly()). Required: without it costly work is refused. */
+  RENDER_LIMITER?: RateLimiter;
+  /** Optional ceiling on costly work from all clients together, so many addresses cannot use up the token. */
+  GLOBAL_LIMITER?: RateLimiter;
+}
+export interface RateLimiter {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 export interface WorkerContext {
   waitUntil(p: Promise<unknown>): void;
@@ -74,7 +80,7 @@ export function costly(resolved: ImageRequest, hasAssets: boolean, provider?: Da
   try {
     year = requestedYear({ options });
   } catch {
-    return false; // An invalid year fails before any request.
+    return true; // When in doubt, charge.
   }
   return !provider.ready(component.dataNeeds, options.username!, year);
 }
@@ -160,6 +166,9 @@ export function createWorker(dependencies: WorkerDependencies = {}) {
               request,
               imageError('Render rate limit exceeded; try again in a minute', 429, 60, theme),
             );
+          // Checked second, so a client over its own budget does not spend everyone's.
+          if (env.GLOBAL_LIMITER && !(await env.GLOBAL_LIMITER.limit({ key: 'render:all' })).success)
+            return deliver(request, imageError('The service is busy; try again in a minute', 429, 60, theme));
         } catch {
           return deliver(request, imageError('Render rate limiter is unavailable', 503, 60, theme));
         }

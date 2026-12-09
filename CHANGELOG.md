@@ -16,7 +16,7 @@
 ### Fixed
 
 - README images that fail now show the reason: GitHub's image proxy hid every error card as a broken image.
-- Each client has its own budget, so one client can no longer exhaust the service for everyone; only GitHub requests and heavy renders count, so switching themes or languages in the gallery is never rate limited.
+- Each client has its own budget, so one client can no longer exhaust the service for everyone, and an optional shared ceiling (`GLOBAL_LIMITER`) keeps many clients together from using up the GitHub token; only GitHub requests and heavy renders count, so switching themes or languages in the gallery is never rate limited.
 - Parameters a component does not use (such as the cache buster `v=2`, `username` on the typing banner, or GIF frames on a PNG) are ignored instead of failing; choices match in any case (`theme=Dark`), error cards included.
 - GIF-only `frames` and `fps` no longer fail or split the cache for PNG and SVG.
 - Long logins, titles and language names stay inside their card; language shares add up to 100%.

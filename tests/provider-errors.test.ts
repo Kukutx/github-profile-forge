@@ -106,3 +106,19 @@ test('a 403 is a rate limit only when GitHub says so; Retry-After may be a date'
   assert.match(withHeader.message, /rate limited/);
   assert.equal(withHeader.retryAfter, 45);
 });
+
+test("GraphQL's own rate-limit answer waits for the quota reset", async () => {
+  const reset = String(Math.floor(Date.now() / 1000) + 1800);
+  const limited = async () =>
+    new Response(JSON.stringify({ errors: [{ type: 'RATE_LIMITED', message: 'API rate limit exceeded' }] }), {
+      status: 200,
+      headers: {
+        'content-type': 'application/json',
+        'x-ratelimit-remaining': '0',
+        'x-ratelimit-reset': reset,
+      },
+    });
+  const error = await failure(githubProvider('t', limited).calendar!('octocat'));
+  assert.equal(error.status, 503);
+  assert.ok(error.retryAfter! > 1700 && error.retryAfter! <= 1801, String(error.retryAfter));
+});

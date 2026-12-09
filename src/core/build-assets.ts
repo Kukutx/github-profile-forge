@@ -29,52 +29,48 @@ function held(lock: string, owner: Partial<LockOwner> | undefined): Error {
     `Another asset build holds ${lock}${owner?.pid ? ` (process ${owner.pid} on ${owner.host}, started ${owner.started})` : ''}. If no build is running, delete that folder and retry.`,
   );
 }
-async function take(lock: string) {
-  await mkdir(lock);
+/** Create a lock folder with this process as its owner; false when it already exists. */
+async function claim(folder: string): Promise<boolean> {
+  try {
+    await mkdir(folder);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+    throw error;
+  }
   const owner: LockOwner = { pid: process.pid, host: hostname(), started: new Date().toISOString() };
-  await writeFile(join(lock, 'owner.json'), JSON.stringify(owner));
+  await writeFile(join(folder, 'owner.json'), JSON.stringify(owner));
+  return true;
 }
 /**
  * Take the build lock. A lock left by a build on this machine whose process has ended is taken over,
- * with that build's staging folders; any other held lock fails with its path and owner. Takeovers are
- * serialized by a second folder, and each one checks that the lock still has the ended owner it saw,
- * so two builds that find the same stale lock never both hold it.
+ * then that build's staging folders are removed; any other held lock fails with its path and owner.
+ * Takeovers are serialized by a second folder held for a few milliseconds, and each checks that the
+ * lock still has the ended owner it saw, so two builds that find the same stale lock never both hold it.
  */
 async function acquire(lock: string, parent: string, name: string, log: (message: string) => void) {
-  try {
-    return await take(lock);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-  }
+  if (await claim(lock)) return;
   const seen = await ownerOf(lock);
   if (!isStale(seen)) throw held(lock, seen);
   const recovering = `${lock}.recovering`;
-  try {
-    await mkdir(recovering);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  if (!(await claim(recovering))) {
+    const other = await ownerOf(recovering);
     throw new Error(
-      `Another asset build is taking over ${lock}. If no build is running, delete ${recovering} and retry.`,
+      `Another asset build${other?.pid ? ` (process ${other.pid})` : ''} is taking over ${lock}. If no build is running, delete ${recovering} and retry.`,
     );
   }
   try {
     const now = await ownerOf(lock);
     if (!isStale(now) || now?.pid !== seen?.pid || now?.started !== seen?.started) throw held(lock, now);
     log(`Recovering the lock of ended build process ${seen?.pid}`);
-    // Staging folders go first: a build that takes the lock after it is removed starts its own.
-    for (const entry of await readdir(parent))
-      if (entry.startsWith(`.${name}-pf-stage-`))
-        await rm(join(parent, entry), { recursive: true, force: true });
     await rm(lock, { recursive: true, force: true });
-    try {
-      await take(lock);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      throw held(lock, await ownerOf(lock));
-    }
+    if (!(await claim(lock))) throw held(lock, await ownerOf(lock));
   } finally {
     await rm(recovering, { recursive: true, force: true });
   }
+  // Only builds holding the lock stage files, so every staging folder left now is the ended build's.
+  for (const entry of await readdir(parent))
+    if (entry.startsWith(`.${name}-pf-stage-`))
+      await rm(join(parent, entry), { recursive: true, force: true });
 }
 /** Serialize publication, stage outside the public directory, and preserve the last valid build. */
 export async function buildAssets(

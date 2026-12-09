@@ -216,7 +216,7 @@ export function githubProvider(token: string, fetcher: typeof fetch = fetch): Da
       if (json.errors.every((e) => e?.type === 'NOT_FOUND'))
         throw new GitHubError('GitHub user not found', 404);
       if (json.errors.some((e) => e?.type === 'RATE_LIMITED'))
-        throw new GitHubError('GitHub API rate limited', 503, 60);
+        throw new GitHubError('GitHub API rate limited', 503, retryAfter(response.headers));
       throw new GitHubError('GitHub GraphQL request failed');
     }
     if (!json.data) throw new GitHubError('Invalid GitHub response');

@@ -510,3 +510,17 @@ test('theme=auto on a pre-built scene explains what to write instead', async () 
   assert.match(body, /theme=light and theme=dark in a &lt;picture&gt;/);
   assert.ok(!body.includes('<picture>'));
 });
+
+test('theme=auto messages suggest a <picture> only where its files exist', async () => {
+  const runtime = { assets: { fetch: async () => new Response('') } };
+  const message = async (query: string) =>
+    /ProfileForge error: ([^<]*)/.exec(
+      await (await handle(new Request(`https://forge.test/api/balote?${query}`), runtime)).text(),
+    )?.[1];
+  assert.match(
+    (await message('theme=auto')) ?? '',
+    /for PNG or GIF use theme=light and theme=dark in a &lt;picture&gt;/,
+  );
+  assert.match((await message('theme=auto&format=svg')) ?? '', /&lt;picture&gt;/);
+  assert.match((await message('theme=auto&format=svg&seed=7')) ?? '', /Custom pixel rendering is disabled/);
+});

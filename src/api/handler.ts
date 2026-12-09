@@ -104,7 +104,8 @@ export function resolveImage(url: URL, runtime: Runtime): ImageRequest | undefin
     throw new GitHubError('Compute-heavy component is disabled on this deployment', 422);
   if (component.execution === 'pre-rendered' && !runtime.allowPixelRender && !asset)
     throw new GitHubError(
-      options.theme === 'auto'
+      // Suggest the light and dark files only when they exist, that is with every other option default.
+      options.theme === 'auto' && assetPath(component, { ...options, theme: 'light' })
         ? 'theme=auto is not built for this scene here; use theme=light and theme=dark in a <picture>'
         : 'Custom pixel rendering is disabled on this deployment',
       422,

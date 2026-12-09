@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveImage } from '../src/api/handler.ts';
-import { costly, limiterKey } from '../src/api/worker.ts';
+import { registry } from '../src/index.ts';
+import { costly, createWorker, limiterKey } from '../src/api/worker.ts';
+import type { RateLimiter, WorkerEnv } from '../src/api/worker.ts';
 import { cachedProvider } from '../src/providers/github.ts';
 import { memoizeValue } from '../src/core/cache.ts';
 import type { DataProvider, ProfileData } from '../src/core/types.ts';
@@ -49,8 +51,8 @@ test('only GitHub requests and heavy renders spend the budget', async () => {
   // Without a way to tell, a profile always costs.
   assert.equal(costly(resolved('/api/stats?username=octo'), true, source), true);
   assert.equal(costly(resolved('/api/stats?username=octo'), true, undefined), true);
-  // An impossible year fails before any request.
-  assert.equal(costly(resolved('/api/heatmap?username=octo&year=2001'), true, provider), false);
+  // When in doubt, such as an impossible year, the request is charged.
+  assert.equal(costly(resolved('/api/heatmap?username=octo&year=2001'), true, provider), true);
 });
 
 test('memoized values report whether they are fresh without loading', async () => {
@@ -69,4 +71,63 @@ test('IPv4-mapped IPv6 addresses get their IPv4 budget', () => {
   assert.equal(key('::ffff:192.0.2.1'), 'render:192.0.2.1');
   assert.equal(key('0:0:0:0:0:ffff:192.0.2.1'), 'render:192.0.2.1');
   assert.notEqual(key('::ffff:192.0.2.1'), key('::ffff:192.0.2.2'));
+});
+
+test('an impossible year never reaches GitHub, whichever stats rows are shown', async () => {
+  let calls = 0;
+  const count = <T>(value: T): T => {
+    calls++;
+    return value;
+  };
+  const counting: DataProvider = {
+    profile: async (u) => count(profile(u)),
+    calendar: async (u, year) => count({ ...profile(u), year }),
+    overview: async (u) => count(profile(u)),
+  };
+  for (const show of ['repositories', 'contributions,stars']) {
+    const options = resolved(`/api/stats?username=octo&show=${show}&year=2099`).options;
+    await assert.rejects(registry.render('stats', { options, provider: counting }), /Year must be between/);
+  }
+  assert.equal(calls, 0);
+});
+
+test("a global ceiling limits costly work from all clients, after each client's own budget", async () => {
+  const counts = new Map<string, number>();
+  const counter = (max: number): RateLimiter => ({
+    limit: async ({ key }) => {
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      return { success: (counts.get(key) ?? 0) <= max };
+    },
+  });
+  const worker = createWorker({
+    getCache: () => undefined,
+    createProvider: () => ({ profile: async (u) => profile(u) }),
+  });
+  const env: WorkerEnv = {
+    GITHUB_TOKEN: 't',
+    ASSETS: { fetch: async () => new Response('') },
+    RENDER_LIMITER: counter(2),
+    GLOBAL_LIMITER: counter(3),
+  };
+  const get = async (path: string, ip: string) => {
+    const res = await worker.fetch(
+      new Request(`https://forge.test${path}`, { headers: { 'cf-connecting-ip': ip } }),
+      env,
+      { waitUntil() {} },
+    );
+    return [res.status, /ProfileForge error: ([^<]*)/.exec(await res.text())?.[1] ?? ''] as const;
+  };
+  assert.deepEqual(await get('/api/streak?username=one', '192.0.2.1'), [200, '']);
+  assert.deepEqual(await get('/api/streak?username=two', '192.0.2.1'), [200, '']);
+  // Over its own budget: refused without spending the shared one.
+  assert.equal((await get('/api/streak?username=three', '192.0.2.1'))[0], 429);
+  assert.equal(counts.get('render:all'), 2);
+  assert.deepEqual(await get('/api/streak?username=four', '192.0.2.2'), [200, '']);
+  assert.deepEqual(await get('/api/streak?username=five', '192.0.2.3'), [
+    429,
+    'The service is busy; try again in a minute',
+  ]);
+  // Free work is never refused.
+  assert.equal((await get('/api/streak?username=one&theme=dark', '192.0.2.3'))[0], 200);
+  assert.equal((await get('/api/typing', '192.0.2.3'))[0], 200);
 });

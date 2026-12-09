@@ -5,6 +5,7 @@ import { escapeXml, textWidth } from '../renderers/svg.ts';
 import { streaks } from '../core/statistics.ts';
 import {
   calendarFor,
+  requestedYear,
   calendarGrid,
   monthColumns,
   periodLabel,
@@ -94,6 +95,7 @@ export const stats: Component = {
       .split(',')
       .filter(Boolean) as StatRow[];
     if (!rows.length) throw new InputError('show needs at least one row');
+    requestedYear(c); // An impossible year fails before any request, whichever rows are shown.
     // Load only the data the chosen rows need.
     const [calendar, overview] = await Promise.all([
       rows.some((r) => calendarRows.has(r)) ? calendarFor(c) : undefined,
