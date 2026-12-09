@@ -7,6 +7,7 @@ A registry entry is immutable after registration and declares its ID, category, 
 The same metadata powers runtime parameter validation, canonical URL/cache keys, CLI flags, the public manifest, HTML gallery controls, and asset builds. A new component needs one registration; it must not introduce special cases in those consumers. The HTTP handler, Worker factory, CLI parser and asset planner accept an injected registry. A test-only extension verifies all these entry points and the gallery/manifest without adding component-specific routing. Registry metadata and parameter descriptors are copied, frozen and allowlisted before publication. Schema declarations are validated at registration; image structure, MIME and size are checked at rendering. Component modules are trusted source code, not sandboxed plugins.
 
 Execution policies:
+
 - dynamic: lightweight runtime image output.
 - pre-rendered: profile-independent default parameter variants are built as static assets; non-default rendering is opt-in in Workers.
 - compute: expensive runtime rendering is available locally and requires explicit Worker enablement. May depend on profile data.

@@ -4,19 +4,19 @@ This is a scoped, reproducible regression audit, not a certification that all de
 
 ## Findings and remediation
 
-| Boundary | Finding | Remediation |
-| --- | --- | --- |
-| Registry | Reserved route IDs, invalid runtime declarations, accidental internal metadata exposure | Reject invalid IDs, policies, schemas, revisions and dimensions; copy/freeze allowlisted public fields |
-| Request/CLI | Signed values rejected, duplicate CLI flags, canonical query inflation | Shared signed integer parsing, duplicate detection, default omission and encoded query budgets |
-| Renderer | Invalid output could appear successful; mutable scene frame reused | Validate image MIME, signatures, size and basic SVG structure; copy raster frames |
-| Cache | Pending loads could be shared across Worker requests; cached objects could be changed by later components | Completed-value cache in Worker mode, bounded concurrency, cloned values, generation ordering |
-| Edge runtime | Stale deployment cache, wrong-type cache hits, cache failures, static assets needlessly gated | Versioned cache namespace, MIME validation, best-effort cache, static path independent of dynamic limiter |
-| Upstream | Unbounded response reads, duplicate repository nodes, inconsistent counts and enum values | 2 MiB JSON budget, total operation deadline, bounded pages/nodes and validation |
-| GIF | Large distinct-color map and palette memo could consume excessive memory | 32,768-bin histogram/memo cap, 8 million animated-pixel budget, high-entropy fallback |
-| Simulation | Output frame sampling changed physics; constant GIF rounding changed total duration | Fixed-step per-scene accumulation and cumulative GIF delay rounding |
-| Alpha | Transparent custom raster colors differed by output format | Shared opaque theme compositing at pixel-adapter boundary |
-| Builds | Old output removed before a successful new render | Stage full asset set, then replace generated directory |
-| Reproducibility | Transitive dependencies not locked | Commit actual npm-generated lockfile, use npm ci, scan dependency advisories |
+| Boundary        | Finding                                                                                                   | Remediation                                                                                               |
+| --------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Registry        | Reserved route IDs, invalid runtime declarations, accidental internal metadata exposure                   | Reject invalid IDs, policies, schemas, revisions and dimensions; copy/freeze allowlisted public fields    |
+| Request/CLI     | Signed values rejected, duplicate CLI flags, canonical query inflation                                    | Shared signed integer parsing, duplicate detection, default omission and encoded query budgets            |
+| Renderer        | Invalid output could appear successful; mutable scene frame reused                                        | Validate image MIME, signatures, size and basic SVG structure; copy raster frames                         |
+| Cache           | Pending loads could be shared across Worker requests; cached objects could be changed by later components | Completed-value cache in Worker mode, bounded concurrency, cloned values, generation ordering             |
+| Edge runtime    | Stale deployment cache, wrong-type cache hits, cache failures, static assets needlessly gated             | Versioned cache namespace, MIME validation, best-effort cache, static path independent of dynamic limiter |
+| Upstream        | Unbounded response reads, duplicate repository nodes, inconsistent counts and enum values                 | 2 MiB JSON budget, total operation deadline, bounded pages/nodes and validation                           |
+| GIF             | Large distinct-color map and palette memo could consume excessive memory                                  | 32,768-bin histogram/memo cap, 8 million animated-pixel budget, high-entropy fallback                     |
+| Simulation      | Output frame sampling changed physics; constant GIF rounding changed total duration                       | Fixed-step per-scene accumulation and cumulative GIF delay rounding                                       |
+| Alpha           | Transparent custom raster colors differed by output format                                                | Shared opaque theme compositing at pixel-adapter boundary                                                 |
+| Builds          | Old output removed before a successful new render                                                         | Stage full asset set, then replace generated directory                                                    |
+| Reproducibility | Transitive dependencies not locked                                                                        | Commit actual npm-generated lockfile, use npm ci, scan dependency advisories                              |
 
 ## Verification commands
 

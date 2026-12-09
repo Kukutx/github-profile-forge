@@ -14,6 +14,8 @@
     "build:assets": "node --experimental-strip-types scripts/build-assets.ts",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
     "build": "npm run typecheck && npm run build:assets",
     "worker:dev": "npm run build:assets && wrangler dev",
     "deploy": "npm run build && wrangler deploy",
@@ -24,8 +26,13 @@
     "test:browser": "node --experimental-strip-types scripts/check-browser.ts"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.10",
     "@types/node": "22.20.7",
     "typescript": "7.0.2",
-    "wrangler": "4.172.0"
+    "wrangler": "4.172.1"
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "workerd": true
   }
 }

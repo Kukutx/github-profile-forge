@@ -13,7 +13,7 @@ export const example: Component = {
   formats: ['svg'],
   requiresProfile: false,
   parameters: {
-    message: { type: 'string', label: 'Message', default: 'Hello', maxLength: 40 }
+    message: { type: 'string', label: 'Message', default: 'Hello', maxLength: 40 },
   },
   execution: 'dynamic',
   revision: 1,
@@ -21,10 +21,9 @@ export const example: Component = {
     const message = escapeXml(String(options.params?.message ?? 'Hello'));
     return {
       contentType: 'image/svg+xml',
-      body: card(300, 80, 'Example', options.theme,
-        '<text x="15" y="45">' + message + '</text>')
+      body: card(300, 80, 'Example', options.theme, '<text x="15" y="45">' + message + '</text>'),
     };
-  }
+  },
 };
 ```
 

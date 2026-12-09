@@ -11,17 +11,17 @@ An extensible TypeScript/Node.js engine for GitHub profile README images: authen
 
 ## Components
 
-| ID | Formats | Profile data | Description |
-| --- | --- | --- | --- |
-| balote | GIF, PNG, SVG | No | Original Balote isometric court and autonomous bocce replay |
-| laundry | GIF, PNG, SVG | No | Original Rooftop Laundry scene, clothes, wind, and weather |
-| stats | SVG | Calendar + overview | Contributions, public repositories, stars, followers |
-| streak | SVG | Calendar | Current/period-end and longest streak within the selected period |
-| heatmap | SVG | Calendar | Contribution calendar with GitHub's source activity levels |
-| activity | SVG | Calendar | Weekly contributions, including zero weeks |
-| languages | SVG | Overview | Primary language distribution by non-fork public repository count |
-| snake | SVG | Calendar | Animated serpentine traversal of the contribution calendar |
-| typing | SVG | No | Configurable animated text banner |
+| ID        | Formats       | Profile data        | Description                                                       |
+| --------- | ------------- | ------------------- | ----------------------------------------------------------------- |
+| balote    | GIF, PNG, SVG | No                  | Original Balote isometric court and autonomous bocce replay       |
+| laundry   | GIF, PNG, SVG | No                  | Original Rooftop Laundry scene, clothes, wind, and weather        |
+| stats     | SVG           | Calendar + overview | Contributions, public repositories, stars, followers              |
+| streak    | SVG           | Calendar            | Current/period-end and longest streak within the selected period  |
+| heatmap   | SVG           | Calendar            | Contribution calendar with GitHub's source activity levels        |
+| activity  | SVG           | Calendar            | Weekly contributions, including zero weeks                        |
+| languages | SVG           | Overview            | Primary language distribution by non-fork public repository count |
+| snake     | SVG           | Calendar            | Animated serpentine traversal of the contribution calendar        |
+| typing    | SVG           | No                  | Configurable animated text banner                                 |
 
 Balote and Laundry are autonomous scene replays, not interactive games inside README; they do not depend on profile data. They share the original software rasterizer. The snake is an independently implemented continuous traversal, not the Platane snake algorithm. Animation may restart visibly at the loop boundary. GIF color quantization is lossy when the sequence contains more than 256 colors. Simulation uses a per-scene 60 Hz fixed step; changing output FPS changes sampling rather than physics. The pixel adapter composites translucent pixels onto the selected theme for consistent PNG/SVG/GIF output.
 
@@ -95,23 +95,23 @@ Alternatively generate images locally, commit them to your profile repository, a
 
 ## HTTP API
 
-| Route | Result |
-| --- | --- |
-| `GET /` | Component gallery |
-| `GET /health` | Service version and feature availability |
-| `GET /api/components` | Machine-readable component manifest |
-| `GET /api/:id` | Component image |
-| `HEAD /api/:id` | Image headers without body |
+| Route                 | Result                                   |
+| --------------------- | ---------------------------------------- |
+| `GET /`               | Component gallery                        |
+| `GET /health`         | Service version and feature availability |
+| `GET /api/components` | Machine-readable component manifest      |
+| `GET /api/:id`        | Component image                          |
+| `HEAD /api/:id`       | Image headers without body               |
 
 All components support `theme=light|dark|nord` and their declared `format`. Profile components require `username`. The manifest exposes every component-specific parameter, type, default and valid range. Unknown and duplicate parameters are rejected. The following are the currently supported extras:
 
-| Component | Parameters |
-| --- | --- |
-| balote, laundry | `seed=0..4294967295`, `frames=2..48`, `fps=4..12`, `start=0..48` seconds beyond the default start |
-| stats, streak, heatmap, activity | `year=rolling` (default) or `YYYY` (2008 through current UTC year) |
-| snake | `year`, `duration=12..60`, `motion=true|false` |
-| languages | `limit=3..10` |
-| typing | `text` (80 characters), `duration=2..12`, `motion=true|false` |
+| Component                        | Parameters                                                                                        |
+| -------------------------------- | ------------------------------------------------------------------------------------------------- |
+| balote, laundry                  | `seed=0..4294967295`, `frames=2..48`, `fps=4..12`, `start=0..48` seconds beyond the default start |
+| stats, streak, heatmap, activity | `year=rolling` (default) or `YYYY` (2008 through current UTC year)                                |
+| snake                            | `year`, `duration=12..60`, `motion=true                                                           | false` |
+| languages                        | `limit=3..10`                                                                                     |
+| typing                           | `text` (80 characters), `duration=2..12`, `motion=true                                            | false` |
 
 GitHub repository totals and stars include public owned repositories including forks; primary language counts exclude forks and repositories without a primary language. Languages are repository counts, not source-code byte proportions. Calendar statistics cover the chosen period, not lifetime activity. The current streak allows a zero contribution count today if yesterday is part of an active streak. Historical end-of-year streaks are bounded by the selected year's calendar and require a positive December 31 count. Repository pagination is bounded at 2,000 repositories; incomplete data returns an error rather than a misleading partial total.
 
