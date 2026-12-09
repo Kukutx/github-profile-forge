@@ -6,12 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": [
-      "**",
-      "!public/generated",
-      "!src/engine/pixel-plays-*.mjs",
-      "!package-lock.json"
-    ]
+    "includes": ["**", "!public/generated", "!src/engine/pixel-plays-*.mjs", "!package-lock.json"]
   },
   "formatter": {
     "enabled": true,
