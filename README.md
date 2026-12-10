@@ -91,6 +91,8 @@ Settings, in `wrangler.jsonc` under `vars`:
 | `ALLOW_PIXEL_RENDER` | `0`       | `1` renders custom pixel-scene options on request; `0` serves only the pre-built default scenes |
 | `CACHE_NAMESPACE`    | `default` | Change it to start with an empty edge cache                                                     |
 
+Custom pixel scenes take 0.1 to 0.5 seconds of CPU each, far more than the free plan's 10 ms per request: set `ALLOW_PIXEL_RENDER` to `1` only on the Workers Paid plan.
+
 Images are cached at the edge (Cloudflare documents this cache for Workers on a custom domain). Only work that costs is rate limited: fetching a profile that is not in memory yet, and custom pixel renders. Each client gets 30 per minute (per address, IPv6 per /64, at each Cloudflare location; `RENDER_LIMITER`) and all clients together 120 per minute (`GLOBAL_LIMITER`, optional). Redrawing a loaded profile in another theme, language or color, the typing banner and the default pixel scenes are free; the scenes are built at deploy time (two scenes, nine themes, three formats). Both limits are set in `wrangler.jsonc` under `ratelimits`; change a `namespace_id` if it collides with another limiter in your account.
 
 Check a deployment locally before publishing:

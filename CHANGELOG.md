@@ -1,10 +1,27 @@
 # Changelog
 
+## 0.4.5
+
+### New
+
+- `/health` reports the deployed Worker version as `versionId` (from the `VERSION_METADATA` binding), so a deploy can check which version answers. It is left out where there is no such binding, such as on Node.
+
+### Fixed
+
+- `locale` accepts other spellings and regions of a language, as README authors write them: `zh`, `zh_CN` and `zh-Hans` give Simplified Chinese; `zh-HK` and `zh-Hant` Traditional Chinese; `pt` and `pt-PT` Brazilian Portuguese; `en-US`, `de-AT` and the like their language; `cn` and `kr` work as in github-readme-stats. `locale=zh` used to show "Invalid locale". Every spelling shares the cached image of its language.
+- A value outside a list says which values work, such as "layout must be list or compact" or "theme must be light, dark, …"; a format an image does not have names the ones it has.
+- The bodies of failed GitHub responses are released. On Node (the CLI and `npm run dev`) each failed request kept its connection open until garbage collection; Workers close them at the end of the request.
+- The README says that custom pixel scenes (`ALLOW_PIXEL_RENDER=1`) need the Workers Paid plan: each takes 0.1 to 0.5 seconds of CPU, the free plan allows 10 ms.
+
+### Development
+
+- `scripts/smoke-worker.sh` writes the locale as READMEs often do (`zh_Hant`), so it also checks the language matching in the Workers runtime, and says what came back when the data card does not reach GitHub.
+
 ## 0.4.4
 
 ### Fixed
 
-- Data cards (stats, streak, heatmap, languages, the snake and the others that read GitHub) failed on Cloudflare Workers with "GitHub API request failed or timed out": the request asked for a redirect mode Workers refuse, so it never left. The worker smoke test now sends a request to GitHub, so CI catches this.
+- Data cards (stats, streak, heatmap, languages, the snake and the others that read GitHub) failed on Cloudflare Workers with "GitHub API request failed or timed out": the request asked for a redirect mode Workers refuse, so it never left. This affected every release from 0.2.0 (commit 5ec07c1, 2026-12-08) to 0.4.3; a copy deployed from one of them needs 0.4.4 or later. Node (the CLI and the local server) was not affected. The worker smoke test now sends a request to GitHub, so CI catches this.
 
 ## 0.4.3
 
