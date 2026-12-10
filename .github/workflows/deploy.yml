@@ -1,0 +1,83 @@
+name: Deploy
+# Deploys master to Cloudflare Workers once CI has passed on it, checks the live service, and rolls back
+# to the version that was live before if the check fails. Needs the repository secrets
+# CLOUDFLARE_API_TOKEN (a token from the "Edit Cloudflare Workers" template) and CLOUDFLARE_ACCOUNT_ID;
+# without them nothing is deployed, so forks are not affected.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push')
+    outputs:
+      ready: ${{ steps.secrets.outputs.ready }}
+    steps:
+      - id: secrets
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set; nothing is deployed."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+  deploy:
+    needs: gate
+    if: needs.gate.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        # Explicit bash runs with pipefail: a failed deploy piped into tee fails the step.
+        shell: bash
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Remember the live version
+        id: before
+        run: |
+          live="$(npx wrangler deployments status --json 2>/dev/null || true)"
+          id="$(printf '%s' "$live" | grep -oE '"version_id" *: *"[0-9a-f-]+"' | head -1 | grep -oE '[0-9a-f-]{36}' || true)"
+          echo "Live before this deploy: ${id:-none}"
+          echo "version=$id" >> "$GITHUB_OUTPUT"
+      - name: Deploy
+        id: deploy
+        run: |
+          npx wrangler deploy 2>&1 | tee deploy.log
+          url="$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' deploy.log | head -1 || true)"
+          echo "url=${url:-${{ vars.DEPLOY_URL }}}" >> "$GITHUB_OUTPUT"
+      - name: Check the live service
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          bash scripts/check-live.sh "${{ steps.deploy.outputs.url }}" "$version" "${{ github.repository_owner }}"
+      - name: Roll back
+        if: failure() && steps.deploy.outcome == 'success' && steps.before.outputs.version != ''
+        run: |
+          npx wrangler rollback "${{ steps.before.outputs.version }}" -y \
+            -m "Automatic rollback: the live check failed for ${{ github.event.workflow_run.head_sha || github.sha }}"
+          echo "::error::The live check failed; rolled back to ${{ steps.before.outputs.version }}."

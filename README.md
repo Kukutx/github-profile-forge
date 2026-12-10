@@ -102,6 +102,10 @@ bash scripts/smoke-worker.sh   # real HTTP checks against a local Worker (build 
 GITHUB_TOKEN=your_token npm run check:github -- your-username   # the token against GitHub
 ```
 
+### Deploy from GitHub Actions
+
+`.github/workflows/deploy.yml` deploys `master` once CI has passed on it, checks the live service with `scripts/check-live.sh` (the version on `/health` and, when a GitHub token is configured, a stats card) and rolls back to the version that was live before if the check fails. It needs two repository secrets: `CLOUDFLARE_API_TOKEN`, a token made from Cloudflare's **Edit Cloudflare Workers** template, and `CLOUDFLARE_ACCOUNT_ID`; without them it deploys nothing, so forks are not affected. Set the repository variable `DEPLOY_URL` if the service is not on `workers.dev`. To deploy by hand: Actions → Deploy → Run workflow.
+
 ## What the numbers mean
 
 - Calendar numbers cover the chosen period (the past year, or one calendar year), not the whole account history.
