@@ -398,6 +398,17 @@ test('typing right-to-left text: Hebrew steps from the right, joining scripts ar
   assert.deepEqual(animated(arabic, 'x', arabic.indexOf(`<rect x="${ar}`)), [ar, ax - 4, ax - 4]);
 });
 
+test('typing collapses runs of spaces as SVG draws them', async () => {
+  assert.equal(
+    await svgOf('typing', `text=${encodeURIComponent('a \t  b')}&cursor=true`),
+    await svgOf('typing', 'text=a%20b&cursor=true'),
+  );
+  assert.equal(
+    await svgOf('typing', `lines=${encodeURIComponent(' one   two ;  three')}`),
+    await svgOf('typing', `lines=${encodeURIComponent('one two;three')}`),
+  );
+});
+
 test('typing with repeat=false types once and keeps the last line', async () => {
   const once = await svgOf('typing', 'lines=Hi;There&repeat=false&cursor=true');
   // Only the cursors still blink for ever; every other animation plays once and keeps its last value.

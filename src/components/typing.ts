@@ -4,6 +4,8 @@ import { escapeXml, graphemeEm, graphemes, isRightToLeft, isWide } from '../rend
 import { cardKit, cardParameters } from './kit.ts';
 
 const MAX_LINES = 8;
+/** SVG draws a run of spaces, tabs or line breaks as one space, so the layout counts one. */
+const collapse = (line: string) => line.replace(/[ \t\r\n]+/g, ' ').trim();
 /** Estimated advance of a character in em. Monospace: one cell, about 1.5 for wide characters. */
 const advance = (g: string, font: string) => (font === 'monospace' ? (isWide(g) ? 1 : 0.65) : graphemeEm(g));
 /**
@@ -94,11 +96,8 @@ export const typing: Component = {
       cursor = params.cursor === true;
     const raw = String(params.lines ?? '');
     const lines = raw
-      ? raw
-          .split(';')
-          .map((line) => line.trim())
-          .filter(Boolean)
-      : [String(params.text ?? 'Hello, world!').trim()];
+      ? raw.split(';').map(collapse).filter(Boolean)
+      : [collapse(String(params.text ?? 'Hello, world!'))];
     if (!lines.length || !lines[0])
       throw new InputError(raw ? 'lines needs at least one non-empty line' : 'text is empty');
     if (lines.length > MAX_LINES) throw new InputError(`lines allows at most ${MAX_LINES} lines`);
