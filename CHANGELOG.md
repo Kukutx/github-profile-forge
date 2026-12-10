@@ -4,16 +4,18 @@
 
 ### New
 
-- `typing?repeat=false` types the banner once and keeps the last line, as `repeat=false` does in readme-typing-svg; the cursor keeps blinking.
+- `typing?repeat=false` types the banner once and keeps the last line, as `repeat=false` does in readme-typing-svg; the cursor keeps blinking, and readers who ask for reduced motion see that last line.
 
 ### Fixed
 
-- The typing banner types one whole character at a time. It was revealed by a smooth sweep, so most moments of the typing showed a letter cut in half. An accented letter or an emoji sequence is one character, and right-to-left text is still typed from the right.
+- The typing banner types one whole character at a time, in whatever font the reader's browser picks. It was revealed by a smooth sweep, so most moments of the typing showed a letter cut in half. Each character is now its own element, shown at its step; an accented letter or an emoji sequence is one character, and right-to-left text such as Hebrew is typed from the right. Text in a script whose letters join, such as Arabic, is still uncovered by a sweep from the right, as before, because Firefox draws its letters unjoined when each is a separate element. The cursor still stands where the width estimate puts the end of the typed text: right after it for Latin, Cyrillic or Greek text in the monospace font and for CJK text alone in any font; otherwise it can be up to about 10 pixels off, over the last letter or after a gap. In Firefox, some letters of the animated line sit a pixel or two from where they would in one piece of text, for example where kerning would tighten a pair. The image is larger: 2.7 KB instead of 1.0 KB by default, and for eight lines of 49 characters about 70 KB instead of 10 KB, built in about 1.6 ms instead of 0.9 ms (Node 26).
+- Spaces, tabs or line breaks in a row count as one space, as the image draws them. The line was sized for each of them, so it was drawn stretched.
+- A right-to-left line in the `sans-serif` or `serif` font scales its letters to the estimated width, as a monospace line does, instead of changing the space between them. Firefox squeezed such a line toward its left end, with letters drawn over each other (an Arabic line into a fifth of its width), and Chrome drew Arabic letters unjoined.
 - The command line no longer suggests a format an image does not have: `typing --out banner.png` said to pass `--format png`, which then failed. It now says that the typing banner is SVG only and that the file should end in `.svg`.
 
 ### Development
 
-- Following the extension guide no longer breaks `npm test`: a test still expected exactly nine images. The test that the README lists every image never failed, since its pattern also matched an empty string; it now looks for the image's table row. The guide says to name a new theme in the README's theme list, which a test checks.
+- Following the extension guide no longer breaks `npm test`: a test still expected exactly nine images. The test that the README lists every image never failed, since its pattern also matched an empty string; it now looks for the image's row in the Images table. The guide says to name a new theme in the README's `theme` row, and a test now checks that row, not the whole README.
 
 ## 0.4.6
 
