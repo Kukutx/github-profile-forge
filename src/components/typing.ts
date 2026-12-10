@@ -1,6 +1,6 @@
 import type { Component } from '../core/types.ts';
 import { InputError } from '../core/options.ts';
-import { escapeXml, graphemeEm, graphemes, isRightToLeft, isWide } from '../renderers/svg.ts';
+import { escapeXml, graphemeEm, graphemes, hasRightToLeft, isRightToLeft, isWide } from '../renderers/svg.ts';
 import { cardKit, cardParameters } from './kit.ts';
 
 const MAX_LINES = 8;
@@ -121,8 +121,9 @@ export const typing: Component = {
       const width = Math.min(area, Math.ceil(u * size));
       const x = center ? Math.round((W - width) / 2) : 20;
       // Monospace estimates are close, so glyphs may scale to the exact width; other fonts adjust spacing
-      // only, except right-to-left text, whose spacing Firefox adjusts from the wrong end and crushes.
-      const adjust = font === 'monospace' || rtl ? 'spacingAndGlyphs' : 'spacing';
+      // only, except in a line with any right-to-left text, whose spacing Firefox adjusts from the wrong
+      // end and crushes.
+      const adjust = font === 'monospace' || hasRightToLeft(value) ? 'spacingAndGlyphs' : 'spacing';
       const open = `<text x="${x}" y="${y}" font-size="${size}" font-family="${font}" fill="${k.palette.accent}" textLength="${width}" lengthAdjust="${adjust}">`;
       // Where each character ends by the estimate, in pixels from the start of the line (drawn width wide).
       let sum = 0;

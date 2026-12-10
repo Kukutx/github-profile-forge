@@ -465,10 +465,12 @@ test('typing collapses runs of spaces as SVG draws them, and scales right-to-lef
   // Firefox applies a spacing adjustment to right-to-left text from the wrong end; scaling is drawn
   // alike everywhere. Left-to-right text in a proportional font keeps its glyph shapes.
   for (const font of ['sans-serif', 'serif']) {
-    assert.match(
-      await svgOf('typing', `text=${encodeURIComponent('שלום עולם')}&font=${font}`),
-      /lengthAdjust="spacingAndGlyphs"/,
-    );
+    for (const text of ['שלום עולם', 'Hello مرحبا world'])
+      assert.match(
+        await svgOf('typing', `text=${encodeURIComponent(text)}&font=${font}`),
+        /lengthAdjust="spacingAndGlyphs"/,
+        text,
+      );
     assert.match(await svgOf('typing', `text=Hello&font=${font}`), /lengthAdjust="spacing"/);
   }
 });
