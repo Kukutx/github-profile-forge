@@ -32,11 +32,12 @@ curl -fsS -D /tmp/pf-headers 'http://127.0.0.1:8791/api/laundry?format=png' -o /
 grep -qi 'content-type: image/png' /tmp/pf-headers
 test "$(od -An -tx1 -N8 /tmp/pf-laundry.png | tr -d ' \n')" = '89504e470d0a1a0a'
 curl -fsS 'http://127.0.0.1:8791/api/typing?motion=false' | grep -q '<svg'
-# With an invalid token GitHub turns the request away (401, or a rate limit): any such answer proves the
-# request left the Workers runtime, where a fetch option it refuses fails it before that.
+# With an invalid token GitHub turns the request away (401, a refusal or a rate limit), or is itself down
+# (502): any answer from GitHub proves the request left the Workers runtime, where a fetch option it
+# refuses fails it before that ("request failed or timed out"). Needs network access to api.github.com.
 curl -s 'http://127.0.0.1:8791/api/stats?username=test' -o /tmp/pf-stats -w '%{http_code}' > /tmp/pf-stats-code
-test "$(cat /tmp/pf-stats-code)" = 503
-grep -qE 'rejected the server token|refused the request|rate limited' /tmp/pf-stats
+grep -qE '^50[23]$' /tmp/pf-stats-code
+grep -qE 'rejected the server token|refused the request|rate limited|GitHub API unavailable' /tmp/pf-stats
 test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8791/api/laundry?seed=2')" = 422
 for file in public/generated/*; do
   name="$(basename "$file")"

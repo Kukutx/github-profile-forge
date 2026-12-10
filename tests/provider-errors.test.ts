@@ -25,7 +25,7 @@ test('a rejected token is reported as such, not as an outage', async () => {
   assert.equal(outage.retryAfter, undefined);
 });
 
-test('requests use options the Workers runtime accepts, and a redirect is not followed', async () => {
+test('requests use a redirect mode the Workers runtime accepts, and a redirect is an error', async () => {
   let init: RequestInit | undefined;
   const fetcher = (async (_url: RequestInfo | URL, options?: RequestInit) => {
     init = options;
