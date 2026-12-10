@@ -175,19 +175,23 @@ export const galleryClientScript = String.raw`
   function applyLocale() {
     for (const select of $$('select[data-param=locale]')) select.value = locale.value;
   }
+  // The page's language applies to every card when it changes; a language chosen on one card stays
+  // through other changes, such as the theme or the username.
   $('#global').addEventListener('submit', (event) => {
     event.preventDefault();
     if (username.value && !username.reportValidity()) return;
+    remember();
+    for (const card of cards) render(card);
+  });
+  theme.addEventListener('change', () => {
+    remember();
+    for (const card of cards) render(card);
+  });
+  locale.addEventListener('change', () => {
     applyLocale();
     remember();
     for (const card of cards) render(card);
   });
-  for (const control of [theme, locale])
-    control.addEventListener('change', () => {
-      applyLocale();
-      remember();
-      for (const card of cards) render(card);
-    });
   applyLocale();
   for (const card of cards) render(card);
 })();

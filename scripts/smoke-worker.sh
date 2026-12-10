@@ -44,6 +44,9 @@ if ! grep -qE '^50[23]$' /tmp/pf-stats-code ||
   exit 1
 fi
 test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8791/api/laundry?seed=2')" = 422
+# The gallery's address takes a language as images do and moves to its canonical spelling.
+test "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' 'http://127.0.0.1:8791/?locale=zh_cn')" = \
+  '302 http://127.0.0.1:8791/?locale=zh-CN'
 for file in public/generated/*; do
   name="$(basename "$file")"
   component="${name%-*}"

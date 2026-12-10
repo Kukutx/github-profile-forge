@@ -365,6 +365,39 @@ test('gallery script parses, and the gallery offers every theme and new paramete
   assert.match(none, /<input id="username" value=""/, 'no built-in username');
 });
 
+test('the gallery takes theme and locale spelled as images take them, and shows the canonical spelling', async () => {
+  // Its controls hold one spelling each, so other spellings go to the address with that spelling.
+  const goes = async (query: string, init?: RequestInit) => {
+    const response = await handle(request(`/${query}`, init));
+    return response.status === 302 ? response.headers.get('location') : response.status;
+  };
+  assert.equal(
+    await goes('?theme=Dark&locale=zh_cn&username=octocat'),
+    '/?theme=dark&locale=zh-CN&username=octocat',
+  );
+  assert.equal(await goes('?locale=zh'), '/?locale=zh-CN');
+  assert.equal(await goes('?locale=cn'), '/?locale=zh-CN');
+  assert.equal(await goes('?locale=zh-Hant'), '/?locale=zh-TW');
+  assert.equal(await goes('?locale=pt'), '/?locale=pt-BR');
+  assert.equal(await goes('?theme=AUTO&v=2'), '/?theme=auto&v=2');
+  assert.equal(await goes('?locale=zh', { method: 'HEAD' }), '/?locale=zh-CN');
+  // A value no image takes is left out, so the address says what the gallery shows.
+  assert.equal(await goes('?locale=klingon&theme=nord'), '/?theme=nord');
+  assert.equal(await goes('?theme=neon'), '/');
+  // The canonical spelling, or none, is the gallery itself.
+  for (const query of ['', '?theme=dark&locale=zh-CN', '?username=octocat&locale=pt-BR'])
+    assert.equal(await goes(query), 200, query);
+  const viaWorker = await worker.fetch(
+    request('/?locale=zh_TW'),
+    { ASSETS: { fetch: async () => new Response('') } },
+    {
+      waitUntil() {},
+    },
+  );
+  assert.equal(viaWorker.headers.get('location'), '/?locale=zh-TW');
+  assert.equal(viaWorker.headers.get('cache-control'), 'no-store');
+});
+
 test('registry rejects malformed new parameter kinds', () => {
   const base: Component = {
     id: 'kinds',
@@ -479,6 +512,80 @@ test('language matching prefers the same region, and ignores names an object inh
   assert.equal(matchLanguage('en-US', ['en', 'en-GB']), 'en');
   for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty'])
     assert.equal(matchLanguage(name, ['en', 'zh-CN']), undefined, name);
+});
+
+test('language matching works out a published list once, with the same results as before', () => {
+  // The matching of 0.4.5, which maximized every declared tag on every request.
+  function before(raw: string, values: readonly string[]): string | undefined {
+    const tag = raw.trim().replaceAll('_', '-');
+    if (!tag || tag.length > 64) return undefined;
+    const maximized = (value: string) => {
+      try {
+        return new Intl.Locale(value).maximize();
+      } catch {
+        return undefined;
+      }
+    };
+    const aliases: Record<string, string> = { cn: 'zh-CN', kr: 'ko', jp: 'ja' };
+    const alias = tag.toLowerCase();
+    const wanted = maximized(Object.hasOwn(aliases, alias) ? aliases[alias] : tag);
+    if (!wanted) return undefined;
+    const same = values.flatMap((value) => {
+      const locale = maximized(value);
+      return locale?.language === wanted.language && locale.script === wanted.script
+        ? [{ value, locale }]
+        : [];
+    });
+    return (same.find(({ locale }) => locale.region === wanted.region) ?? same[0])?.value;
+  }
+  const published = registry.get('stats')!.parameters!.locale;
+  assert.ok(published.type === 'enum' && Object.isFrozen(published.values));
+  const lists = [
+    published.values,
+    Object.freeze(['en', 'en-GB', 'pt-PT', 'pt-BR', 'zh-Hant-HK', 'zh-Hans', 'sr-Latn', 'sr-Cyrl', 'und']),
+    Object.freeze(['de', 'not a tag', 'x-private', 'es-419']),
+    ['fr', 'zh-TW'], // Not frozen: worked out on each call.
+  ];
+  const inputs = [' zh ', 'zh--CN', 'en-', '-en', 'en-US-u-nu-arab', 'zh-CN-x-a', 'i-klingon', 'art-lojban'];
+  inputs.push('x-private', 'a'.repeat(65), '__proto__', 'en;de', 'sgn-BE-FR', 'zh-Hant-CN', '419', 'root');
+  for (const language of ['zh', 'ZH', 'en', 'pt', 'ja', 'jp', 'ko', 'kr', 'cn', 'de', 'es', 'sr', 'az', 'pa'])
+    for (const script of ['', 'Hans', 'hant', 'Latn', 'Cyrl', 'Arab'])
+      for (const region of ['', 'CN', 'tw', 'HK', 'SG', 'US', 'GB', 'PT', 'BR', 'AT', '419', 'XK'])
+        for (const separator of ['-', '_'])
+          inputs.push([language, script, region].filter(Boolean).join(separator));
+  for (const language of [
+    'fr',
+    'it',
+    'ru',
+    'ar',
+    'he',
+    'iw',
+    'nb',
+    'no',
+    'tl',
+    'fil',
+    'und',
+    'qaa',
+    'xx',
+    '',
+  ])
+    inputs.push(language, `${language}-US`, `${language}_419`);
+  for (const values of lists)
+    for (const input of inputs)
+      assert.equal(matchLanguage(input, values), before(input, values), `${input} in ${values.join(',')}`);
+  // After the first request on a published list, a request maximizes only its own tag.
+  const maximize = Intl.Locale.prototype.maximize;
+  let calls = 0;
+  Intl.Locale.prototype.maximize = function (this: Intl.Locale) {
+    calls++;
+    return maximize.call(this);
+  };
+  try {
+    for (const input of ['zh', 'zh_HK', 'pt', 'en-US', 'nl']) matchLanguage(input, published.values);
+    assert.equal(calls, 5);
+  } finally {
+    Intl.Locale.prototype.maximize = maximize;
+  }
 });
 
 test('locale takes other spellings and regions of a language, with one cache key', () => {
