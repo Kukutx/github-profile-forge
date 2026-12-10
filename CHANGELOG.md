@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.6
+
+### Fixed
+
+- The gallery's own address takes `theme` and `locale` spelled as images take them: `?locale=zh`, `zh_CN`, `cn` or `pt` and `?theme=Dark` were ignored, and the gallery showed English and the light theme. The address now changes to the canonical spelling (`?locale=zh-CN`), and a value no image takes is left out of it.
+- In the gallery, a language chosen on one card went back to the page's language when the theme changed or **Update all** was pressed. It now stays until the page's language changes.
+- On Cloudflare Workers, a render whose client leaves before it ends (an image proxy that stops waiting for a slow GitHub load, a reader who closes the page) now finishes, for up to 30 seconds more: its data stays in the memory of that Worker instance and the image goes into the edge cache of that location, so later requests served there do not load it from GitHub again, and its load slot is freed when it ends. Before, the runtime could cancel the load, and each new request started it again.
+
+### Changed
+
+- `locale` matching works out the script and region of the card languages once instead of on every request: about 6 µs instead of 65 µs for a language not spelled exactly (Node 26), with the same results.
+
+### Development
+
+- The tests of two builds that find the same stale asset lock order the builds' steps instead of racing them 25 times: they no longer depend on the machine's load, take about 0.1 seconds instead of 7, and each ordering is tested every run (the old test still passed with two of the three guards removed). The ended build in these tests has a process id no system assigns, instead of the id of a process that has just exited, which a busy machine may give to a new process.
+- `npm run test:browser` also checks card languages and the gallery's canonical address, and `scripts/smoke-worker.sh` the redirect to it in the Workers runtime. A test checks that a HEAD or 304 answer to a cache miss still stores the whole image.
+
 ## 0.4.5
 
 ### New
