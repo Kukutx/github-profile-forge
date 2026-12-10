@@ -348,6 +348,44 @@ test('completed-data cache handles TTL, LRU, mutation, pending saturation and re
   assert.equal(await bounded('b'), 2);
 });
 
+test('a load that never settles (its request cancelled) frees its slot after pendingTtl, once', async () => {
+  let time = 0;
+  const stuck = deferred<number>();
+  let calls = 0;
+  const memo = memoizeValue(async () => (++calls === 1 ? stuck.promise : 7), {
+    coalesce: false,
+    maxPending: 1,
+    pendingTtl: 1000,
+    now: () => time,
+  });
+  const first = memo('a');
+  await tick();
+  await assert.rejects(memo('b'), /Concurrent load limit/);
+  time = 1001;
+  // The stuck load is older than any load can run: its slot is free again.
+  assert.equal(await memo('b'), 7);
+  // A slot held now is not freed twice when the stuck load finally settles.
+  const held = deferred<number>();
+  const second = memoizeValue(async (key) => (key === 'x' ? stuck.promise : held.promise), {
+    coalesce: false,
+    maxPending: 1,
+    pendingTtl: 1000,
+    now: () => time,
+  });
+  const x = second('x');
+  await tick();
+  time = 2002;
+  const y = second('y');
+  await tick();
+  stuck.resolve(1);
+  assert.equal(await first, 1);
+  assert.equal(await x, 1);
+  await assert.rejects(second('z'), /Concurrent load limit/);
+  held.resolve(3);
+  assert.equal(await y, 3);
+  assert.throws(() => memoizeValue(async () => 1, { pendingTtl: 0 }), /Invalid cache configuration/);
+});
+
 test('Worker-mode cache does not share pending operations and older completions cannot overwrite newer data', async () => {
   const a = deferred<number>(),
     b = deferred<number>();

@@ -16,6 +16,9 @@ The whole query may be up to 4096 characters.
 | `username` | a GitHub login; required by components that use profile data | — |
 
 Languages for `locale`: `en` English, `zh-CN` 简体中文, `zh-TW` 繁體中文, `ja` 日本語, `ko` 한국어, `de` Deutsch, `fr` Français, `es` Español, `it` Italiano, `pt-BR` Português (Brasil), `ru` Русский.
+Other spellings and regions of these languages select the nearest one: `zh`, `zh_CN` and `zh-Hans` give
+`zh-CN`; `zh-HK` and `zh-Hant` give `zh-TW`; `pt` and `pt-PT` give `pt-BR`; `en-US` gives `en`. The codes
+github-readme-stats uses, `cn` and `kr`, work too.
 
 ## balote
 
@@ -57,7 +60,7 @@ Formats: svg. Needs `username`.
 | `show` | Rows | any of `contributions`, `commits`, `pull_requests`, `issues`, `reviews`, `private`, `repositories`, `stars`, `followers`, comma-separated | `contributions,repositories,stars,followers` |
 | `title` | Custom title | text, up to 80 characters | (empty) |
 | `hide_title` | Hide title | `true` or `false` | `false` |
-| `locale` | Language | `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru` | `en` |
+| `locale` | Language | `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru`, or another spelling or region of these languages | `en` |
 | `bg` | Background color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
 | `fg` | Text color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
 | `muted` | Secondary text color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
@@ -77,7 +80,7 @@ Formats: svg. Needs `username`.
 | `dates` | Show dates | `true` or `false` | `true` |
 | `title` | Custom title | text, up to 80 characters | (empty) |
 | `hide_title` | Hide title | `true` or `false` | `false` |
-| `locale` | Language | `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru` | `en` |
+| `locale` | Language | `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru`, or another spelling or region of these languages | `en` |
 | `bg` | Background color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
 | `fg` | Text color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
 | `muted` | Secondary text color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
@@ -98,7 +101,7 @@ Formats: svg. Needs `username`.
 | `labels` | Month and weekday labels | `true` or `false` | `true` |
 | `title` | Custom title | text, up to 80 characters | (empty) |
 | `hide_title` | Hide title | `true` or `false` | `false` |
-| `locale` | Language | `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru` | `en` |
+| `locale` | Language | `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru`, or another spelling or region of these languages | `en` |
 | `bg` | Background color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
 | `fg` | Text color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
 | `muted` | Secondary text color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
@@ -119,7 +122,7 @@ Formats: svg. Needs `username`.
 | `labels` | Month labels | `true` or `false` | `true` |
 | `title` | Custom title | text, up to 80 characters | (empty) |
 | `hide_title` | Hide title | `true` or `false` | `false` |
-| `locale` | Language | `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru` | `en` |
+| `locale` | Language | `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru`, or another spelling or region of these languages | `en` |
 | `bg` | Background color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
 | `fg` | Text color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
 | `muted` | Secondary text color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
@@ -141,7 +144,7 @@ Formats: svg. Needs `username`.
 | `layout` | Layout | `list`, `compact` | `list` |
 | `title` | Custom title | text, up to 80 characters | (empty) |
 | `hide_title` | Hide title | `true` or `false` | `false` |
-| `locale` | Language | `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru` | `en` |
+| `locale` | Language | `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru`, or another spelling or region of these languages | `en` |
 | `bg` | Background color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
 | `fg` | Text color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
 | `muted` | Secondary text color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
@@ -163,7 +166,7 @@ Formats: svg. Needs `username`.
 | `motion` | Animate | `true` or `false` | `true` |
 | `title` | Custom title | text, up to 80 characters | (empty) |
 | `hide_title` | Hide title | `true` or `false` | `false` |
-| `locale` | Language | `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru` | `en` |
+| `locale` | Language | `en`, `zh-CN`, `zh-TW`, `ja`, `ko`, `de`, `fr`, `es`, `it`, `pt-BR`, `ru`, or another spelling or region of these languages | `en` |
 | `bg` | Background color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
 | `fg` | Text color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
 | `muted` | Secondary text color | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |

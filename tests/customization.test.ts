@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registry, Registry, themes, themeNames, canonicalParams, InputError } from '../src/index.ts';
 import { mergeColorSchemes } from '../src/core/registry.ts';
 import { handle, displayable, deliver, imageError, resolveImage } from '../src/api/handler.ts';
-import { normalizeColor } from '../src/core/options.ts';
+import { normalizeColor, matchLanguage } from '../src/core/options.ts';
 import { parseInvocation } from '../src/core/cli-options.ts';
 import { validateCalendar, DataError } from '../src/core/data.ts';
 import { percentages } from '../src/components/cards.ts';
@@ -436,6 +436,22 @@ test('an empty calendar says so on the snake, and a bad cache namespace keeps he
   assert.equal(image.headers.get('content-type'), 'image/svg+xml');
 });
 
+test('health names the deployed Worker version when the runtime provides it', async () => {
+  const ctx = { waitUntil() {} };
+  const assets = { fetch: async () => new Response('', { status: 404 }) };
+  const health = async (env: Parameters<typeof worker.fetch>[1]) =>
+    (await (await worker.fetch(request('/health'), env, ctx)).json()) as Record<string, unknown>;
+  const deployed = await health({
+    ASSETS: assets,
+    VERSION_METADATA: { id: '3f2a9c1e-0b7d-4c55-9e10-2d4b6a8f1c33' },
+  });
+  assert.equal(deployed.versionId, '3f2a9c1e-0b7d-4c55-9e10-2d4b6a8f1c33');
+  assert.equal(deployed.ok, true);
+  // Without the binding (Node, or a Worker without version_metadata) the field is left out.
+  assert.ok(!('versionId' in (await health({ ASSETS: assets }))));
+  assert.ok(!('versionId' in ((await (await handle(request('/health'), {})).json()) as object)));
+});
+
 test('choices match regardless of case and share the canonical cache key', () => {
   const c = registry.get('languages')!;
   const a = registry.options(
@@ -453,6 +469,83 @@ test('choices match regardless of case and share the canonical cache key', () =>
   assert.throws(
     () => registry.options('languages', new URLSearchParams('username=x&layout=wide')),
     InputError,
+  );
+});
+
+test('language matching prefers the same region, and ignores names an object inherits', () => {
+  assert.equal(matchLanguage('pt-PT', ['pt-BR', 'pt-PT']), 'pt-PT');
+  assert.equal(matchLanguage('pt', ['pt-BR', 'pt-PT']), 'pt-BR');
+  assert.equal(matchLanguage('en-GB', ['en', 'en-GB']), 'en-GB');
+  assert.equal(matchLanguage('en-US', ['en', 'en-GB']), 'en');
+  for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty'])
+    assert.equal(matchLanguage(name, ['en', 'zh-CN']), undefined, name);
+});
+
+test('locale takes other spellings and regions of a language, with one cache key', () => {
+  const c = registry.get('stats')!;
+  const pick = (locale: string) =>
+    registry.options('stats', new URLSearchParams({ username: 'octo-cat', locale }));
+  const expected: Record<string, string> = {
+    zh: 'zh-CN',
+    zh_CN: 'zh-CN',
+    'zh-hans': 'zh-CN',
+    'zh-SG': 'zh-CN',
+    'zh-Hant': 'zh-TW',
+    'zh-HK': 'zh-TW',
+    zh_tw: 'zh-TW',
+    pt: 'pt-BR',
+    'pt-PT': 'pt-BR',
+    'en-US': 'en',
+    'en-GB': 'en',
+    'ja-JP': 'ja',
+    'de-AT': 'de',
+    // As github-readme-stats writes them.
+    cn: 'zh-CN',
+    kr: 'ko',
+    'pt-br': 'pt-BR',
+  };
+  const canonical = (locale: string) => canonicalParams(c, pick(locale)).toString();
+  for (const [given, locale] of Object.entries(expected)) {
+    assert.equal(pick(given).params?.locale, locale, given);
+    assert.equal(canonical(given), canonical(locale), given);
+  }
+  // A language without cards, or no language at all, is refused with the choices.
+  for (const given of ['nl', 'klingon', 'sr-Latn', 'zh-', '', 'en;de'])
+    assert.throws(() => pick(given), /locale must be en, zh-CN, .* or ru/, given);
+  // A list of choices declared as language tags must use their canonical spelling.
+  const component = (values: string[]): Component => ({
+    id: 'langs',
+    title: 'Languages',
+    formats: ['svg'],
+    requiresProfile: false,
+    parameters: {
+      lang: { type: 'enum', label: 'Language', default: values[0], values, match: 'language' },
+    },
+    render: () => ({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"></svg>' }),
+  });
+  assert.doesNotThrow(() => new Registry().register(component(['en', 'pt-BR'])));
+  assert.throws(() => new Registry().register(component(['en', 'pt_br'])), /Invalid enum schema/);
+  // The manifest and the gallery see how the list matches.
+  const published = new Registry().register(component(['en', 'pt-BR'])).get('langs')!.parameters!.lang;
+  assert.ok(published.type === 'enum' && published.match === 'language');
+});
+
+test('a value outside a list says which values work', () => {
+  const message = (id: string, query: string) => {
+    try {
+      registry.options(id, new URLSearchParams(query));
+    } catch (error) {
+      return (error as Error).message;
+    }
+    assert.fail(`${id}?${query} was accepted`);
+  };
+  assert.match(message('stats', 'username=x&theme=nope'), /^theme must be light, dark, .*solarized or auto$/);
+  assert.equal(message('stats', 'username=x&format=png'), 'format must be svg');
+  assert.equal(message('balote', 'format=webp'), 'format must be png, gif or svg');
+  assert.equal(message('languages', 'username=x&layout=wide'), 'layout must be list or compact');
+  assert.match(
+    message('stats', 'username=x&show=stars,foo'),
+    /^Invalid show value: foo; use contributions, .* or followers$/,
   );
 });
 

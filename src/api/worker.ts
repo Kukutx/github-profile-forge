@@ -126,6 +126,7 @@ export function createWorker(dependencies: WorkerDependencies = {}) {
         ),
         cacheNamespace: namespace,
         defaultUsername: '',
+        versionId: env.VERSION_METADATA?.id,
       };
       runtime.defaultUsername = env.DEFAULT_USERNAME?.trim() || [...runtime.profileAllowlist][0] || '';
       if (request.method !== 'GET' && request.method !== 'HEAD') return handle(request, runtime);

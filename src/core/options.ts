@@ -32,8 +32,10 @@ export function parseValue(name: string, spec: ParameterSpec, raw: string | null
   }
   if (spec.type === 'enum') {
     // Choices match regardless of case and normalize to their declared spelling.
-    const value = spec.values.find((v) => v.toLowerCase() === raw.toLowerCase());
-    if (value === undefined) throw new InputError(`Invalid ${name}`);
+    const value =
+      spec.values.find((v) => v.toLowerCase() === raw.toLowerCase()) ??
+      (spec.match === 'language' ? matchLanguage(raw, spec.values) : undefined);
+    if (value === undefined) throw new InputError(oneOf(name, spec.values));
     return value;
   }
   if (spec.type === 'color') {
@@ -61,25 +63,74 @@ export function normalizeColor(raw: string): string | undefined {
   if (hex.length <= 4) hex = [...hex].map((c) => c + c).join('');
   return hex.length === 8 && hex.endsWith('ff') ? hex.slice(0, 6) : hex;
 }
+/** "a, b or c" when the choices are few and short enough for an error card, otherwise undefined. */
+function listed(values: readonly string[]): string | undefined {
+  const text = values.length > 1 ? `${values.slice(0, -1).join(', ')} or ${values.at(-1)}` : values[0];
+  return values.length <= 12 && text.length <= 120 ? text : undefined;
+}
+/** The message for a value outside a list: it names the choices, so an error card says what to write. */
+function oneOf(name: string, values: readonly string[]): string {
+  const choices = listed(values);
+  return choices === undefined ? `Invalid ${name}` : `${name} must be ${choices}`;
+}
+/**
+ * Spellings that are not the language's tag but are common in profile README tools: github-readme-stats
+ * writes cn for Simplified Chinese and kr for Korean (the tag of Kanuri), and jp is a frequent slip.
+ */
+const languageAliases: Readonly<Record<string, string>> = Object.freeze({ cn: 'zh-CN', kr: 'ko', jp: 'ja' });
+/**
+ * The declared language tag that serves a requested one: the same language and script, preferring the
+ * same region. So zh, zh_cn and zh-Hans give zh-CN; zh-HK and zh-Hant give zh-TW; pt and pt-PT give
+ * pt-BR; en-US and en-GB give en. Undefined when no declared tag has that language and script.
+ */
+export function matchLanguage(raw: string, values: readonly string[]): string | undefined {
+  const tag = raw.trim().replaceAll('_', '-');
+  if (!tag || tag.length > 64) return undefined;
+  const maximized = (value: string) => {
+    try {
+      return new Intl.Locale(value).maximize();
+    } catch {
+      return undefined; // Not a language tag.
+    }
+  };
+  const alias = tag.toLowerCase();
+  const wanted = maximized(Object.hasOwn(languageAliases, alias) ? languageAliases[alias] : tag);
+  if (!wanted) return undefined;
+  const same = values.flatMap((value) => {
+    const locale = maximized(value);
+    return locale?.language === wanted.language && locale.script === wanted.script ? [{ value, locale }] : [];
+  });
+  return (same.find(({ locale }) => locale.region === wanted.region) ?? same[0])?.value;
+}
 function normalizeSet(name: string, values: readonly string[], raw: string): string {
   const chosen = new Set<string>();
   for (const part of raw.split(',')) {
     const value = part.trim().toLowerCase();
     if (value === '') continue;
-    if (!values.includes(value)) throw new InputError(`Invalid ${name} value: ${value.slice(0, 40)}`);
+    if (!values.includes(value)) {
+      const choices = listed(values);
+      throw new InputError(
+        `Invalid ${name} value: ${value.slice(0, 40)}${choices === undefined ? '' : `; use ${choices}`}`,
+      );
+    }
     chosen.add(value);
   }
   return values.filter((value) => chosen.has(value)).join(',');
 }
 /** Theme names a request may use: every catalog theme, and 'auto' for SVG output. */
 export const themeModes: readonly ThemeMode[] = Object.freeze([...themeNames, 'auto'] as ThemeMode[]);
-function common(params: URLSearchParams, defaultFormat: Format, readUsername = true): RenderOptions {
+function common(
+  params: URLSearchParams,
+  defaultFormat: Format,
+  readUsername = true,
+  allowedFormats: readonly Format[] = formats,
+): RenderOptions {
   const username = (readUsername && params.get('username')) || undefined;
   if (username && !isUsername(username)) throw new InputError('Invalid GitHub username');
   const theme = (params.get('theme') ?? 'light').toLowerCase(),
     format = (params.get('format') ?? defaultFormat).toLowerCase();
-  if (!themeModes.includes(theme as ThemeMode)) throw new InputError('Invalid theme');
-  if (!formats.includes(format as Format)) throw new InputError('Invalid format');
+  if (!themeModes.includes(theme as ThemeMode)) throw new InputError(oneOf('theme', themeModes));
+  if (!allowedFormats.includes(format as Format)) throw new InputError(oneOf('format', allowedFormats));
   if (theme === 'auto' && format !== 'svg')
     throw new InputError(
       'theme=auto needs SVG; for PNG or GIF use theme=light and theme=dark in a <picture>',
@@ -120,8 +171,12 @@ export function componentOptions(component: Component, params: URLSearchParams):
     if (seen.has(key)) throw new InputError(`Duplicate parameter: ${key}`);
     seen.add(key);
   }
-  const base = common(params, component.defaultFormat ?? component.formats[0], component.requiresProfile);
-  if (!component.formats.includes(base.format)) throw new InputError('Unsupported output format');
+  const base = common(
+    params,
+    component.defaultFormat ?? component.formats[0],
+    component.requiresProfile,
+    component.formats,
+  );
   if (component.requiresProfile && !base.username) throw new InputError('username is required');
   const extra: Record<string, ParameterValue> = Object.create(null);
   for (const [name, spec] of Object.entries(schema))

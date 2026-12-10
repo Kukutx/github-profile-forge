@@ -23,6 +23,8 @@ export const localeParameter = {
   label: 'Language',
   default: 'en',
   values: locales,
+  // zh, zh_CN, zh-Hant, pt, en-US and the like select the nearest card language.
+  match: 'language',
   group: 'content',
 } as const satisfies ParameterSpec;
 export const localeNames: Readonly<Record<string, string>> = Object.freeze(

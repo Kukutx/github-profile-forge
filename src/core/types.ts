@@ -65,7 +65,11 @@ interface ParameterBase {
 }
 export type ParameterSpec =
   | (ParameterBase & { type: 'integer'; default: number; min: number; max: number })
-  | (ParameterBase & { type: 'enum'; default: string; values: readonly string[] })
+  /**
+   * One of the values. With match 'language' the values are BCP 47 language tags, and a request also
+   * matches another spelling, region or script of the same language (see matchLanguage).
+   */
+  | (ParameterBase & { type: 'enum'; default: string; values: readonly string[]; match?: 'language' })
   | (ParameterBase & { type: 'boolean'; default: boolean })
   | (ParameterBase & { type: 'string'; default: string; maxLength: number; pattern?: string })
   /** A hex color: '' keeps the theme color; values normalize to lowercase rrggbb or rrggbbaa. */

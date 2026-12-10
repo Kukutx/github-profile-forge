@@ -16,14 +16,15 @@ export async function readBoundedJson(response: Response, maxBytes: number): Pro
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > maxBytes) {
-        void reader.cancel().catch(() => {});
-        throw new Error('Response exceeds size budget');
-      }
+      if (bytes > maxBytes) throw new Error('Response exceeds size budget');
       text += decoder.decode(value, { stream: true });
     }
     text += decoder.decode();
     return JSON.parse(text);
+  } catch (error) {
+    // Stop the rest of the body (too large, or not UTF-8), so its connection is released.
+    void reader.cancel().catch(() => {});
+    throw error;
   } finally {
     reader.releaseLock();
   }
