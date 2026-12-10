@@ -154,6 +154,13 @@ export function retryAfter(headers: Headers, now = Date.now()): number {
     return bounded(reset - now / 1000);
   return 60;
 }
+/**
+ * Release the body of a response that is not read. Node keeps the connection of an unread body open
+ * until garbage collection, however long the body is; Workers close it when the request ends.
+ */
+function discard(response: Response) {
+  void response.body?.cancel().catch(() => {});
+}
 async function rateLimited(response: Response): Promise<boolean> {
   if (response.headers.has('retry-after') || response.headers.get('x-ratelimit-remaining') === '0')
     return true;
@@ -193,19 +200,23 @@ export function githubProvider(token: string, fetcher: typeof fetch = fetch): Da
       throw new GitHubError('GitHub API request failed or timed out', 503, 60);
     }
     if (!response.ok) {
+      // GitHub answers rate limits with 429, or with 403 plus a rate-limit header or message; any other
+      // 403 is a refusal that waiting does not fix.
+      const limited = response.status === 429 || (response.status === 403 && (await rateLimited(response)));
+      discard(response);
       // A rejected token does not recover on retry: say so, so the operator can replace it.
       if (response.status === 401)
         throw new GitHubError('GitHub rejected the server token; GITHUB_TOKEN needs replacing', 503, 3600);
-      // GitHub answers rate limits with 429, or with 403 plus a rate-limit header or message; any other
-      // 403 is a refusal that waiting does not fix.
-      if (response.status === 403 && !(await rateLimited(response)))
+      if (response.status === 403 && !limited)
         throw new GitHubError('GitHub refused the request (403); check GITHUB_TOKEN', 503, 3600);
-      if (response.status === 429 || response.status === 403)
+      if (limited)
         throw new GitHubError('GitHub API rate limited; try again later', 503, retryAfter(response.headers));
       throw new GitHubError('GitHub API unavailable', 502);
     }
-    if ((response.headers.get('x-oauth-scopes') ?? '').split(',').some((scope) => scope.trim() === 'repo'))
+    if ((response.headers.get('x-oauth-scopes') ?? '').split(',').some((scope) => scope.trim() === 'repo')) {
+      discard(response);
       throw new GitHubError('Use a token without private repository access', 503);
+    }
     let json: { data?: T; errors?: { type?: string }[] };
     try {
       json = (await readBoundedJson(response, 2 * 1024 * 1024)) as typeof json;

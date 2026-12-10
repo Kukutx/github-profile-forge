@@ -172,3 +172,39 @@ test('a rolling year of up to 54 weeks is accepted and every calendar card stays
     assert.ok(Math.max(...ends) <= width - 8, `${id}: a cell ends at ${Math.max(...ends)} of ${width}`);
   }
 });
+
+test('bodies GitHub sends with a failure are released, so their connections are not held open', async () => {
+  // An endless body: only a cancel ends it. Node keeps an unread body's connection open until garbage
+  // collection (measured against a local server: three failed requests left three sockets streaming).
+  const endless = (first: Uint8Array) => {
+    const state = { cancelled: false };
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(first);
+      },
+      pull(controller) {
+        controller.enqueue(new Uint8Array(1024).fill(32));
+      },
+      cancel() {
+        state.cancelled = true;
+      },
+    });
+    return { body, state };
+  };
+  const text = (value: string) => new TextEncoder().encode(value);
+  const cases: [string, number, Record<string, string>, Uint8Array][] = [
+    ['rejected token', 401, {}, text('{"message":"Bad credentials"')],
+    ['rate limit by header', 403, { 'x-ratelimit-remaining': '0' }, text('{')],
+    ['rate limit', 429, { 'retry-after': '5' }, text('{')],
+    ['outage', 502, {}, text('<html>')],
+    ['token with repo scope', 200, { 'x-oauth-scopes': 'repo' }, text('{"data":')],
+    ['not UTF-8', 200, {}, Uint8Array.of(0x7b, 0xff, 0xfe)],
+  ];
+  for (const [name, status, headers, first] of cases) {
+    const { body, state } = endless(first);
+    const fetcher = (async () => new Response(body, { status, headers })) as typeof fetch;
+    await failure(githubProvider('t', fetcher).calendar!('octocat'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.ok(state.cancelled, `${name}: body not released`);
+  }
+});
