@@ -398,7 +398,7 @@ test('typing right-to-left text: Hebrew steps from the right, joining scripts ar
   assert.deepEqual(animated(arabic, 'x', arabic.indexOf(`<rect x="${ar}`)), [ar, ax - 4, ax - 4]);
 });
 
-test('typing collapses runs of spaces as SVG draws them', async () => {
+test('typing collapses runs of spaces as SVG draws them, and scales right-to-left glyphs', async () => {
   assert.equal(
     await svgOf('typing', `text=${encodeURIComponent('a \t  b')}&cursor=true`),
     await svgOf('typing', 'text=a%20b&cursor=true'),
@@ -407,6 +407,15 @@ test('typing collapses runs of spaces as SVG draws them', async () => {
     await svgOf('typing', `lines=${encodeURIComponent(' one   two ;  three')}`),
     await svgOf('typing', `lines=${encodeURIComponent('one two;three')}`),
   );
+  // Firefox applies a spacing adjustment to right-to-left text from the wrong end; scaling is drawn
+  // alike everywhere. Left-to-right text in a proportional font keeps its glyph shapes.
+  for (const font of ['sans-serif', 'serif']) {
+    assert.match(
+      await svgOf('typing', `text=${encodeURIComponent('שלום עולם')}&font=${font}`),
+      /lengthAdjust="spacingAndGlyphs"/,
+    );
+    assert.match(await svgOf('typing', `text=Hello&font=${font}`), /lengthAdjust="spacing"/);
+  }
 });
 
 test('typing with repeat=false types once and keeps the last line', async () => {

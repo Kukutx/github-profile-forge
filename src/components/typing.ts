@@ -117,8 +117,9 @@ export const typing: Component = {
       const size = fixedSize || Math.max(10, Math.min(maxSize, Math.floor(area / u)));
       const width = Math.min(area, Math.ceil(u * size));
       const x = center ? Math.round((W - width) / 2) : 20;
-      // Monospace estimates are close, so glyphs may scale to the exact width; other fonts adjust spacing only.
-      const adjust = font === 'monospace' ? 'spacingAndGlyphs' : 'spacing';
+      // Monospace estimates are close, so glyphs may scale to the exact width; other fonts adjust spacing
+      // only, except right-to-left text, whose spacing Firefox adjusts from the wrong end and crushes.
+      const adjust = font === 'monospace' || rtl ? 'spacingAndGlyphs' : 'spacing';
       const open = `<text x="${x}" y="${y}" font-size="${size}" font-family="${font}" fill="${k.palette.accent}" textLength="${width}" lengthAdjust="${adjust}">`;
       // Where each character ends by the estimate, in pixels from the start of the line (drawn width wide).
       let sum = 0;
