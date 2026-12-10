@@ -176,7 +176,8 @@ export function createWorker(dependencies: WorkerDependencies = {}) {
       }
       // Workers may cancel a request's unfinished work when its client disconnects (an image proxy that
       // stops waiting for a slow GitHub load). waitUntil lets the render finish for up to 30 s more, so its
-      // data and image are cached for the next request and its load slot is freed at once.
+      // data and image are cached for later requests and its load slot is freed when it ends. The cache
+      // copy is taken in a callback registered before the await, so before deliver() drops the body.
       const rendering = renderImage(resolved, runtime);
       const stored = rendering.then((response) => {
         if (

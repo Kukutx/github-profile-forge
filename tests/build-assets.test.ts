@@ -128,6 +128,15 @@ function pauses(...steps: TakeoverStep[]) {
     },
   };
 }
+/** Waits for a point a build should reach; a build that ends first fails the wait instead of hanging it. */
+function reach(point: Promise<unknown>, ...builds: Promise<unknown>[]) {
+  const ended = builds.map((build) =>
+    build.then(() => {
+      throw new Error('a build ended before the step the test waits for');
+    }),
+  );
+  return Promise.race([point, ...ended]);
+}
 /**
  * Two builds of the same folder whose steps the test orders, so each ordering is tested every time rather
  * than when the scheduler happens to produce it. A build's renders can be held at a gate; any render that
@@ -175,9 +184,9 @@ test('two builds that find the same stale lock: the second to take it over is re
     const first = buildAssets(registry(), pub, undefined, a.step),
       second = buildAssets(registry(), pub, undefined, b.step);
     try {
-      await Promise.all([a.at('stale'), b.at('stale')]);
+      await reach(Promise.all([a.at('stale'), b.at('stale')]), first, second);
       a.go('stale');
-      await a.at('recovering');
+      await reach(a.at('recovering'), first, second);
       b.go('stale');
       await assert.rejects(second, /^Error: Another asset build .*is taking over/);
       a.go('recovering');
@@ -197,9 +206,9 @@ test('a build that saw a stale lock another build has since taken over never rem
     const first = buildAssets(registry(gate, building), pub, undefined, a.step),
       second = buildAssets(registry(), pub, undefined, b.step);
     try {
-      await Promise.all([a.at('stale'), b.at('stale')]);
+      await reach(Promise.all([a.at('stale'), b.at('stale')]), first, second);
       a.go('stale');
-      await building.promise; // The first took the lock over and is building.
+      await reach(building.promise, first, second); // The first took the lock over and is building.
       b.go('stale');
       await assert.rejects(second, holds(lock));
       gate.resolve();
@@ -219,9 +228,9 @@ test('a build that takes the lock between a takeover removing and remaking it ke
     const first = buildAssets(registry(), pub, undefined, a.step);
     let second: Promise<unknown> | undefined;
     try {
-      await a.at('removed'); // The ended build's lock is gone and the new one not made yet.
+      await reach(a.at('removed'), first); // The ended build's lock is gone and the new one not made yet.
       second = buildAssets(registry(gate, building), pub);
-      await building.promise; // The second took the free lock and is building.
+      await reach(building.promise, first, second); // The second took the free lock and is building.
       a.go('removed');
       await assert.rejects(first, holds(lock));
       gate.resolve();
