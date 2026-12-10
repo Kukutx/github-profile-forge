@@ -375,6 +375,23 @@ test('typing shows one whole character more at each step, and the cursor follows
   );
 });
 
+test('typing shows each line only in its own slot, by the opacity of its group', async () => {
+  const svg = await svgOf('typing', 'lines=First;Second;Third&cursor=true');
+  // A line group must not animate visibility: a character's own visibility="visible" shows through a
+  // hidden group in Chrome and WebKit, so every typed line would stay drawn under the next ones.
+  assert.match(svg, /<tspan>F<animate attributeName="visibility"/);
+  assert.doesNotMatch(svg, /<g[^>]*><animate attributeName="visibility"/);
+  const groups = Array.from(
+    svg.matchAll(/<g( opacity="0")?><animate attributeName="(\w+)" values="([^"]+)" keyTimes="([^"]+)"/g),
+    (m) => [m[1] ?? '', m[2], m[3], m[4]],
+  );
+  assert.deepEqual(groups, [
+    ['', 'opacity', '1;0', '0;.33333'],
+    [' opacity="0"', 'opacity', '0;1;0', '0;.33333;.66667'],
+    [' opacity="0"', 'opacity', '0;1;0', '0;.66667;1'],
+  ]);
+});
+
 test('typing right-to-left text: Hebrew steps from the right, joining scripts are swept from the right', async () => {
   // Hebrew: whole characters in logical order; the browser places them right to left. The cursor
   // stands 4 px left of each typed character's estimated end, measured from the right edge.
@@ -422,24 +439,24 @@ test('typing with repeat=false types once and keeps the last line', async () => 
   const once = await svgOf('typing', 'lines=Hi;There&repeat=false&cursor=true');
   // Only the cursors still blink for ever; every other animation plays once and keeps its last value.
   const animations = once.match(/<animate [^>]*>/g)!;
-  const blinks = animations.filter((a) => a.includes('attributeName="opacity"'));
+  const blinks = animations.filter((a) => a.includes('values="1;0" dur="1s"'));
   assert.equal(blinks.length, 2);
   for (const a of animations.filter((a) => !blinks.includes(a))) {
     assert.match(a, /fill="freeze"/);
     assert.doesNotMatch(a, /repeatCount/);
   }
   // The first line hides when the second starts; the second stays.
-  const lineVisibility = (svg: string) =>
+  const lineOpacity = (svg: string) =>
     Array.from(
-      svg.matchAll(/<g visibility="\w+"><animate attributeName="visibility" values="([^"]+)"/g),
+      svg.matchAll(/<g(?: opacity="0")?><animate attributeName="opacity" values="([^"]+)"/g),
       (m) => m[1],
     );
-  assert.deepEqual(lineVisibility(once), ['visible;hidden', 'hidden;visible']);
+  assert.deepEqual(lineOpacity(once), ['1;0', '0;1']);
   // Readers who ask for reduced motion see the line the others end on.
   assert.match(once, /<g class="pf-typing-static"><text [^>]*>There<\/text>/);
   // By default the banner starts again, so the last line hides at the end of the loop.
   const repeating = await svgOf('typing', 'lines=Hi;There&cursor=true');
-  assert.deepEqual(lineVisibility(repeating), ['visible;hidden', 'hidden;visible;hidden']);
+  assert.deepEqual(lineOpacity(repeating), ['1;0', '0;1;0']);
   assert.doesNotMatch(repeating, /fill="freeze"/);
   assert.match(repeating, /<g class="pf-typing-static"><text [^>]*>Hi<\/text>/);
 });

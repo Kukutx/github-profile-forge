@@ -204,12 +204,14 @@ export const typing: Component = {
         shown += `<rect x="${from}" y="${top}" width="2" height="${Math.round(line.size * 0.95)}" fill="${k.palette.accent}"><animate attributeName="x" ${move}/><animate attributeName="opacity" values="1;0" dur="1s" calcMode="discrete" repeatCount="indefinite"/></rect>`;
       }
       if (n > 1) {
-        const visibility = timeline([
-          [0, i === 0 ? 'visible' : 'hidden'],
-          [begin, 'visible'],
-          ...(repeat || i < n - 1 ? [[end, 'hidden'] as [number, string]] : []),
+        // A line shows only in its own slot. Its group turns transparent rather than hidden: a character's
+        // own visibility="visible" would show through a hidden group. Without animation the first shows.
+        const opacity = timeline([
+          [0, i === 0 ? 1 : 0],
+          [begin, 1],
+          ...(repeat || i < n - 1 ? [[end, 0] as [number, number]] : []),
         ]);
-        shown = `<g visibility="${i === 0 ? 'visible' : 'hidden'}"><animate attributeName="visibility" ${visibility} calcMode="discrete" ${dur}/>${shown}</g>`;
+        shown = `<g${i === 0 ? '' : ' opacity="0"'}><animate attributeName="opacity" ${opacity} calcMode="discrete" ${dur}/>${shown}</g>`;
       }
       animated += shown;
     });
