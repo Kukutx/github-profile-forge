@@ -462,7 +462,12 @@ test('CLI accepts bare and negated booleans, dash values and folders, and refuse
   assert.equal(render(['typing', '--text', '-dash']).options.params?.text, '-dash');
   assert.equal(render(['typing', '--out', 'images/']).out, 'images/typing.svg');
   assert.equal(render(['balote', '--format', 'gif', '--out', 'x.GIF']).out, 'x.GIF');
-  assert.throws(() => parseInvocation(registry, ['typing', '--out', 'x.png']), InputError);
+  // The advice names a format the image has.
+  assert.throws(
+    () => parseInvocation(registry, ['typing', '--out', 'x.png']),
+    /typing makes only svg; end it in \.svg/,
+  );
+  assert.throws(() => parseInvocation(registry, ['balote', '--out', 'x.gif']), /pass --format gif/);
   assert.throws(() => parseInvocation(registry, ['typing', '--text']), InputError);
   assert.throws(() => parseInvocation(registry, ['typing', '--nope', '1']), InputError);
   assert.throws(() => parseInvocation(registry, ['typing', '--no-text']), InputError);
