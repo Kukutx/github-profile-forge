@@ -26,6 +26,14 @@ const policies = new Set(['dynamic', 'pre-rendered', 'compute']);
 const capabilities = new Set(['calendar', 'overview']);
 const reservedIds = new Set(['components', 'manifest']);
 const groups = new Set(['content', 'style']);
+/** Whether a value is a language tag in its canonical spelling, such as zh-CN or pt-BR. */
+function canonicalTag(value: string): boolean {
+  try {
+    return Intl.getCanonicalLocales(value)[0] === value;
+  } catch {
+    return false;
+  }
+}
 function validateSpec(key: string, spec: ParameterSpec) {
   if (
     !spec ||
@@ -59,7 +67,8 @@ function validateSpec(key: string, spec: ParameterSpec) {
       spec.values.some((v) => typeof v !== 'string' || v.length > 120) ||
       !spec.values.includes(spec.default) ||
       // Requests match choices in any case, so two values may not differ only in case.
-      new Set(spec.values.map((v) => v.toLowerCase())).size !== spec.values.length)
+      new Set(spec.values.map((v) => v.toLowerCase())).size !== spec.values.length ||
+      (spec.match !== undefined && (spec.match !== 'language' || !spec.values.every(canonicalTag))))
   )
     throw new Error(`Invalid enum schema: ${key}`);
   if (spec.type === 'boolean' && typeof spec.default !== 'boolean')
@@ -114,6 +123,7 @@ function specFields(spec: ParameterSpec, label: string): ParameterSpec {
         label,
         default: spec.default,
         values: Object.freeze([...spec.values]),
+        ...(spec.match ? { match: spec.match } : {}),
       });
     case 'boolean':
       return Object.freeze({ type: spec.type, label, default: spec.default });

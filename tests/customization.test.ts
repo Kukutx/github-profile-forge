@@ -456,6 +456,74 @@ test('choices match regardless of case and share the canonical cache key', () =>
   );
 });
 
+test('locale takes other spellings and regions of a language, with one cache key', () => {
+  const c = registry.get('stats')!;
+  const pick = (locale: string) =>
+    registry.options('stats', new URLSearchParams({ username: 'octo-cat', locale }));
+  const expected: Record<string, string> = {
+    zh: 'zh-CN',
+    zh_CN: 'zh-CN',
+    'zh-hans': 'zh-CN',
+    'zh-SG': 'zh-CN',
+    'zh-Hant': 'zh-TW',
+    'zh-HK': 'zh-TW',
+    zh_tw: 'zh-TW',
+    pt: 'pt-BR',
+    'pt-PT': 'pt-BR',
+    'en-US': 'en',
+    'en-GB': 'en',
+    'ja-JP': 'ja',
+    'de-AT': 'de',
+    // As github-readme-stats writes them.
+    cn: 'zh-CN',
+    kr: 'ko',
+    'pt-br': 'pt-BR',
+  };
+  const canonical = (locale: string) => canonicalParams(c, pick(locale)).toString();
+  for (const [given, locale] of Object.entries(expected)) {
+    assert.equal(pick(given).params?.locale, locale, given);
+    assert.equal(canonical(given), canonical(locale), given);
+  }
+  // A language without cards, or no language at all, is refused with the choices.
+  for (const given of ['nl', 'klingon', 'sr-Latn', 'zh-', '', 'en;de'])
+    assert.throws(() => pick(given), /locale must be en, zh-CN, .* or ru/, given);
+  // A list of choices declared as language tags must use their canonical spelling.
+  const component = (values: string[]): Component => ({
+    id: 'langs',
+    title: 'Languages',
+    formats: ['svg'],
+    requiresProfile: false,
+    parameters: {
+      lang: { type: 'enum', label: 'Language', default: values[0], values, match: 'language' },
+    },
+    render: () => ({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg"></svg>' }),
+  });
+  assert.doesNotThrow(() => new Registry().register(component(['en', 'pt-BR'])));
+  assert.throws(() => new Registry().register(component(['en', 'pt_br'])), /Invalid enum schema/);
+  // The manifest and the gallery see how the list matches.
+  const published = new Registry().register(component(['en', 'pt-BR'])).get('langs')!.parameters!.lang;
+  assert.ok(published.type === 'enum' && published.match === 'language');
+});
+
+test('a value outside a list says which values work', () => {
+  const message = (id: string, query: string) => {
+    try {
+      registry.options(id, new URLSearchParams(query));
+    } catch (error) {
+      return (error as Error).message;
+    }
+    assert.fail(`${id}?${query} was accepted`);
+  };
+  assert.match(message('stats', 'username=x&theme=nope'), /^theme must be light, dark, .*solarized or auto$/);
+  assert.equal(message('stats', 'username=x&format=png'), 'format must be svg');
+  assert.equal(message('balote', 'format=webp'), 'format must be png, gif or svg');
+  assert.equal(message('languages', 'username=x&layout=wide'), 'layout must be list or compact');
+  assert.match(
+    message('stats', 'username=x&show=stars,foo'),
+    /^Invalid show value: foo; use contributions, .* or followers$/,
+  );
+});
+
 test('options a component does not use are ignored, whatever their value', () => {
   // username on a component without profile data, and a repeated GIF-only option on a PNG.
   assert.equal(registry.options('typing', new URLSearchParams('username=bad--name')).username, undefined);

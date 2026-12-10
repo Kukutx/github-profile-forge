@@ -60,7 +60,7 @@ Some examples of what each image adds:
 - `typing?lines=First;Second;Third&pause=2&cursor=true&font=sans-serif&center=true&width=600`
 - `balote?format=gif&bg=transparent&seed=7`
 
-Choices from a list match in any case (`theme=Dark` works). Parameters an image does not know are ignored, so you can add `&v=2` to make GitHub fetch it again.
+Choices from a list match in any case (`theme=Dark` works). `locale` also takes other spellings and regions of a language, such as `zh`, `zh_TW`, `zh-Hant`, `pt` or `en-US`, and the `cn` and `kr` of github-readme-stats. Parameters an image does not know are ignored, so you can add `&v=2` to make GitHub fetch it again.
 
 ### Notes for GitHub READMEs
 

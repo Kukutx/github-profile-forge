@@ -35,9 +35,14 @@ curl -fsS 'http://127.0.0.1:8791/api/typing?motion=false' | grep -q '<svg'
 # With an invalid token GitHub turns the request away (401, a refusal or a rate limit), or is itself down
 # (502): any answer from GitHub proves the request left the Workers runtime, where a fetch option it
 # refuses fails it before that ("request failed or timed out"). Needs network access to api.github.com.
-curl -s 'http://127.0.0.1:8791/api/stats?username=test' -o /tmp/pf-stats -w '%{http_code}' > /tmp/pf-stats-code
-grep -qE '^50[23]$' /tmp/pf-stats-code
-grep -qE 'rejected the server token|refused the request|rate limited|GitHub API unavailable' /tmp/pf-stats
+# The locale is spelled as READMEs often do: matching zh_Hant to zh-TW needs the runtime's Intl data, and
+# a refusal would come back as a 400 before GitHub is asked.
+curl -s 'http://127.0.0.1:8791/api/stats?username=test&locale=zh_Hant&theme=auto' -o /tmp/pf-stats -w '%{http_code}' > /tmp/pf-stats-code
+if ! grep -qE '^50[23]$' /tmp/pf-stats-code ||
+  ! grep -qE 'rejected the server token|refused the request|rate limited|GitHub API unavailable' /tmp/pf-stats; then
+  echo "Data card did not reach GitHub: HTTP $(cat /tmp/pf-stats-code), $(grep -o '<title>[^<]*' /tmp/pf-stats | head -1)" >&2
+  exit 1
+fi
 test "$(curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:8791/api/laundry?seed=2')" = 422
 for file in public/generated/*; do
   name="$(basename "$file")"

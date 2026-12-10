@@ -17,7 +17,7 @@ function accepted(spec: ParameterSpec): string {
     case 'boolean':
       return '`true` or `false`';
     case 'enum':
-      return spec.values.map(code).join(', ');
+      return `${spec.values.map(code).join(', ')}${spec.match === 'language' ? ', or another spelling or region of these languages' : ''}`;
     case 'set':
       return `any of ${spec.values.map(code).join(', ')}, comma-separated`;
     case 'color':
@@ -47,6 +47,9 @@ export function parameterDocs(registry: Registry): string {
     '| `username` | a GitHub login; required by components that use profile data | — |',
     '',
     `Languages for \`locale\`: ${locales.map((l) => `${code(l)} ${catalog[l].name}`).join(', ')}.`,
+    'Other spellings and regions of these languages select the nearest one: `zh`, `zh_CN` and `zh-Hans` give',
+    '`zh-CN`; `zh-HK` and `zh-Hant` give `zh-TW`; `pt` and `pt-PT` give `pt-BR`; `en-US` gives `en`. The codes',
+    'github-readme-stats uses, `cn` and `kr`, work too.',
     '',
   ];
   for (const c of registry.list()) {
