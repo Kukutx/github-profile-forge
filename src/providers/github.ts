@@ -177,7 +177,9 @@ export function githubProvider(token: string, fetcher: typeof fetch = fetch): Da
     try {
       response = await fetcher('https://api.github.com/graphql', {
         method: 'POST',
-        redirect: 'error',
+        // Workers accept only 'follow' and 'manual' (a request with 'error' fails before it leaves);
+        // with 'manual' a redirect is not followed and fails the status check below.
+        redirect: 'manual',
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',

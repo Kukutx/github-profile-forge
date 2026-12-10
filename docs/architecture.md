@@ -38,7 +38,7 @@ Theme names, palette tokens, calendar colors, snake colors and pixel backgrounds
 
 ## Patch 0.4.1
 
-Node HTTP requests preserve headers, including entity validators. Pre-rendered assets follow the declared component cache lifetime. Asset publication uses an exclusive directory lock and an isolated staging directory outside public assets. A failed render retains the last successful output; if rollback itself fails the previous build is preserved in the backup directory. A lock left by a killed build on the same machine is recovered automatically (see 0.4.3). Browser checks use installed headless Chrome via DevTools, with no added project dependency. Portability CI covers Windows and macOS with Node 22 and Linux with Node 22 and 24; the main job runs Node 26. Local Worker checks compare each default asset byte-for-byte to its built image.
+Node HTTP requests preserve headers, including entity validators. Pre-rendered assets follow the declared component cache lifetime. Asset publication uses an exclusive directory lock and an isolated staging directory outside public assets. A failed render retains the last successful output; if rollback itself fails the previous build is preserved in the backup directory. A lock left by a killed build on the same machine is recovered automatically (see 0.4.3). Browser checks use installed headless Chrome via DevTools, with no added project dependency. Portability CI covers Windows and macOS with Node 22 and Linux with Node 22 and 24; the main job runs Node 26. Local Worker checks compare each default asset byte-for-byte to its built image, and send one data request with an invalid token, so a request the Workers runtime refuses before it reaches GitHub fails CI.
 
 ## Customization and robustness (0.4.3)
 

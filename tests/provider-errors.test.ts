@@ -25,6 +25,18 @@ test('a rejected token is reported as such, not as an outage', async () => {
   assert.equal(outage.retryAfter, undefined);
 });
 
+test('requests use options the Workers runtime accepts, and a redirect is not followed', async () => {
+  let init: RequestInit | undefined;
+  const fetcher = (async (_url: RequestInfo | URL, options?: RequestInit) => {
+    init = options;
+    return new Response(null, { status: 302, headers: { location: 'https://example.com/' } });
+  }) as typeof fetch;
+  const error = await failure(githubProvider('t', fetcher).calendar!('octocat'));
+  // Workers refuse redirect 'error' unless a compatibility flag is set: every request failed there.
+  assert.equal(init?.redirect, 'manual');
+  assert.equal(error.status, 502);
+});
+
 test('rate limits wait for Retry-After or the quota reset', async () => {
   const now = Date.parse('2026-12-09T12:00:00Z');
   const h = (values: Record<string, string>) => new Headers(values);
