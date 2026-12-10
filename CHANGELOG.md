@@ -11,17 +11,19 @@
 - `locale` accepts other spellings and regions of a language, as README authors write them: `zh`, `zh_CN` and `zh-Hans` give Simplified Chinese; `zh-HK` and `zh-Hant` Traditional Chinese; `pt` and `pt-PT` Brazilian Portuguese; `en-US`, `de-AT` and the like their language; `cn` and `kr` work as in github-readme-stats. `locale=zh` used to show "Invalid locale". Every spelling shares the cached image of its language.
 - A value outside a list says which values work, such as "layout must be list or compact" or "theme must be light, dark, …"; a format an image does not have names the ones it has.
 - The bodies of failed GitHub responses are released. On Node (the CLI and `npm run dev`) each failed request kept its connection open until garbage collection; Workers close them at the end of the request.
-- The README says that custom pixel scenes (`ALLOW_PIXEL_RENDER=1`) need the Workers Paid plan: each takes 0.1 to 0.5 seconds of CPU, the free plan allows 10 ms.
+- The README says that custom pixel scenes (`ALLOW_PIXEL_RENDER=1`) need the Workers Paid plan: each takes from about 0.1 seconds of CPU (SVG, PNG) to over a second (GIF), the free plan allows 10 ms.
+- A GitHub load whose request the runtime cancels can no longer hold one of the 16 concurrent loads for ever: a slot older than a minute is freed. Otherwise 16 such loads would have made every profile not yet in memory answer 503 until the Worker instance was recycled (not observed; Cloudflare may cancel work when a client disconnects).
 
 ### Development
 
+- A Deploy workflow deploys `master` to Cloudflare once CI has passed, checks the live service (`scripts/check-live.sh`: the version and Worker version id on `/health`, and a data card) and rolls back if the deploy or the check fails; its secrets live in a `production` environment that only `master` may use (README, "Deploy from GitHub Actions").
 - `scripts/smoke-worker.sh` writes the locale as READMEs often do (`zh_Hant`), so it also checks the language matching in the Workers runtime, and says what came back when the data card does not reach GitHub.
 
 ## 0.4.4
 
 ### Fixed
 
-- Data cards (stats, streak, heatmap, languages, the snake and the others that read GitHub) failed on Cloudflare Workers with "GitHub API request failed or timed out": the request asked for a redirect mode Workers refuse, so it never left. This affected every release from 0.2.0 (commit 5ec07c1, 2026-12-08) to 0.4.3; a copy deployed from one of them needs 0.4.4 or later. Node (the CLI and the local server) was not affected. The worker smoke test now sends a request to GitHub, so CI catches this.
+- Data cards (stats, streak, heatmap, languages, the snake and the others that read GitHub) failed on Cloudflare Workers with "GitHub API request failed or timed out": the request asked for a redirect mode Workers refuse, so it never left. This affected copies deployed from commit 5ec07c1 (the last 0.2.0 commit, 2026-12-08) through 0.4.3; a copy deployed from one of them needs 0.4.4 or later. Node (the CLI and the local server) was not affected. The worker smoke test now sends a request to GitHub, so CI catches this.
 
 ## 0.4.3
 

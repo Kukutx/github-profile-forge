@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registry, Registry, themes, themeNames, canonicalParams, InputError } from '../src/index.ts';
 import { mergeColorSchemes } from '../src/core/registry.ts';
 import { handle, displayable, deliver, imageError, resolveImage } from '../src/api/handler.ts';
-import { normalizeColor } from '../src/core/options.ts';
+import { normalizeColor, matchLanguage } from '../src/core/options.ts';
 import { parseInvocation } from '../src/core/cli-options.ts';
 import { validateCalendar, DataError } from '../src/core/data.ts';
 import { percentages } from '../src/components/cards.ts';
@@ -470,6 +470,15 @@ test('choices match regardless of case and share the canonical cache key', () =>
     () => registry.options('languages', new URLSearchParams('username=x&layout=wide')),
     InputError,
   );
+});
+
+test('language matching prefers the same region, and ignores names an object inherits', () => {
+  assert.equal(matchLanguage('pt-PT', ['pt-BR', 'pt-PT']), 'pt-PT');
+  assert.equal(matchLanguage('pt', ['pt-BR', 'pt-PT']), 'pt-BR');
+  assert.equal(matchLanguage('en-GB', ['en', 'en-GB']), 'en-GB');
+  assert.equal(matchLanguage('en-US', ['en', 'en-GB']), 'en');
+  for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty'])
+    assert.equal(matchLanguage(name, ['en', 'zh-CN']), undefined, name);
 });
 
 test('locale takes other spellings and regions of a language, with one cache key', () => {

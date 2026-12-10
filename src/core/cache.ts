@@ -2,6 +2,8 @@ export interface CacheOptions {
   ttl?: number;
   max?: number;
   maxPending?: number;
+  /** Milliseconds after which a pending load's slot is freed even if it never settled. */
+  pendingTtl?: number;
   coalesce?: boolean;
   clone?: boolean;
   now?: () => number;
@@ -16,6 +18,7 @@ export function memoizeValue<T>(
     ttl = 900000,
     max = 128,
     maxPending = 16,
+    pendingTtl = 60000,
     coalesce = true,
     clone = false,
     now = Date.now,
@@ -27,14 +30,32 @@ export function memoizeValue<T>(
     !Number.isSafeInteger(max) ||
     max < 1 ||
     !Number.isSafeInteger(maxPending) ||
-    maxPending < 1
+    maxPending < 1 ||
+    !Number.isFinite(pendingTtl) ||
+    pendingTtl <= 0
   )
     throw new Error('Invalid cache configuration');
   const values = new Map<string, { expires: number; value: T }>(),
     pending = new Map<string, Promise<T>>();
-  let active = 0,
-    sequence = 0;
-  const generations = new Map<string, { latest: number; active: number }>();
+  let sequence = 0;
+  type Generation = { latest: number; active: number };
+  const generations = new Map<string, Generation>();
+  // One slot per load in progress. A load whose request the runtime cancelled may never reach its
+  // finally, so a full table first frees slots older than any load can run; freeing is idempotent,
+  // so a finally that comes late does not free a slot twice.
+  const slots = new Map<
+    number,
+    { started: number; key: string; generation: Generation; task?: Promise<T> }
+  >();
+  const release = (ticket: number) => {
+    const slot = slots.get(ticket);
+    if (!slot) return;
+    slots.delete(ticket);
+    slot.generation.active--;
+    if (!slot.generation.active && generations.get(slot.key) === slot.generation)
+      generations.delete(slot.key);
+    if (coalesce && slot.task && pending.get(slot.key) === slot.task) pending.delete(slot.key);
+  };
   const copy = (value: T): T => (clone ? structuredClone(value) : value);
   const get = async (key: string): Promise<T> => {
     const hit = values.get(key);
@@ -46,13 +67,22 @@ export function memoizeValue<T>(
     if (hit) values.delete(key);
     const existing = coalesce ? pending.get(key) : undefined;
     if (existing) return copy(await existing);
-    if (active >= maxPending) throw busy();
-    active++;
+    if (slots.size >= maxPending) {
+      const stale = now() - pendingTtl;
+      for (const [ticket, slot] of slots) if (slot.started <= stale) release(ticket);
+    }
+    if (slots.size >= maxPending) throw busy();
     const generation = generations.get(key) ?? { latest: 0, active: 0 };
     const ticket = ++sequence;
     generation.latest = ticket;
     generation.active++;
     generations.set(key, generation);
+    const slot: { started: number; key: string; generation: Generation; task?: Promise<T> } = {
+      started: now(),
+      key,
+      generation,
+    };
+    slots.set(ticket, slot);
     const task = Promise.resolve()
       .then(() => load(key))
       .then((value) => {
@@ -64,14 +94,12 @@ export function memoizeValue<T>(
         }
         return snapshot;
       });
+    slot.task = task;
     if (coalesce) pending.set(key, task);
     try {
       return copy(await task);
     } finally {
-      active--;
-      generation.active--;
-      if (!generation.active) generations.delete(key);
-      if (coalesce && pending.get(key) === task) pending.delete(key);
+      release(ticket);
     }
   };
   /** Whether a fresh value is held, without loading or reordering anything. */

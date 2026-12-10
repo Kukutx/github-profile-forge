@@ -93,7 +93,8 @@ export function matchLanguage(raw: string, values: readonly string[]): string | 
       return undefined; // Not a language tag.
     }
   };
-  const wanted = maximized(languageAliases[tag.toLowerCase()] ?? tag);
+  const alias = tag.toLowerCase();
+  const wanted = maximized(Object.hasOwn(languageAliases, alias) ? languageAliases[alias] : tag);
   if (!wanted) return undefined;
   const same = values.flatMap((value) => {
     const locale = maximized(value);

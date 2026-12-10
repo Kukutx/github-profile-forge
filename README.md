@@ -91,7 +91,7 @@ Settings, in `wrangler.jsonc` under `vars`:
 | `ALLOW_PIXEL_RENDER` | `0`       | `1` renders custom pixel-scene options on request; `0` serves only the pre-built default scenes |
 | `CACHE_NAMESPACE`    | `default` | Change it to start with an empty edge cache                                                     |
 
-Custom pixel scenes take 0.1 to 0.5 seconds of CPU each, far more than the free plan's 10 ms per request: set `ALLOW_PIXEL_RENDER` to `1` only on the Workers Paid plan.
+Custom pixel scenes take from about 0.1 seconds of CPU (SVG, PNG) to over a second (GIF) each, far more than the free plan's 10 ms per request: set `ALLOW_PIXEL_RENDER` to `1` only on the Workers Paid plan.
 
 Images are cached at the edge (Cloudflare documents this cache for Workers on a custom domain). Only work that costs is rate limited: fetching a profile that is not in memory yet, and custom pixel renders. Each client gets 30 per minute (per address, IPv6 per /64, at each Cloudflare location; `RENDER_LIMITER`) and all clients together 120 per minute (`GLOBAL_LIMITER`, optional). Redrawing a loaded profile in another theme, language or color, the typing banner and the default pixel scenes are free; the scenes are built at deploy time (two scenes, nine themes, three formats). Both limits are set in `wrangler.jsonc` under `ratelimits`; change a `namespace_id` if it collides with another limiter in your account.
 
@@ -106,7 +106,7 @@ GITHUB_TOKEN=your_token npm run check:github -- your-username   # the token agai
 
 ### Deploy from GitHub Actions
 
-`.github/workflows/deploy.yml` deploys `master` once CI has passed on it, checks the live service with `scripts/check-live.sh` (the version on `/health` and, when a GitHub token is configured, a stats card) and rolls back to the version that was live before if the deploy or the check fails, times out or is cancelled. It deploys only master's current head. It needs two secrets in a GitHub environment named `production` that only `master` may use (Settings → Environments → production → Deployment branches: `master`): `CLOUDFLARE_API_TOKEN`, a custom API token with **Workers Scripts: Edit** and **Account Settings: Read** on your account only, and `CLOUDFLARE_ACCOUNT_ID`. Without them it deploys nothing, so forks are not affected. Set the repository variable `DEPLOY_URL` if the service is not on `workers.dev`. To deploy by hand: Actions → Deploy → Run workflow.
+`.github/workflows/deploy.yml` deploys `master` once CI has passed on it, checks the live service with `scripts/check-live.sh` (the version and Worker version id on `/health` and, when a GitHub token is configured, a stats card) and rolls back to the version that was live before if the deploy or the check fails, times out or is cancelled. It deploys only master's current head. It needs two secrets in a GitHub environment named `production` that only `master` may use (Settings → Environments → production → Deployment branches: `master`): `CLOUDFLARE_API_TOKEN`, a custom API token with **Workers Scripts: Edit** and **Account Settings: Read** on your account only, and `CLOUDFLARE_ACCOUNT_ID`. Without them it deploys nothing, so forks are not affected. Set the repository variable `DEPLOY_URL` if the service is not on `workers.dev`. To deploy by hand: Actions → Deploy → Run workflow.
 
 ## What the numbers mean
 
