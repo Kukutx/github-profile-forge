@@ -1,7 +1,7 @@
 name: Deploy
 # Deploys master to Cloudflare Workers once CI has passed on it, checks the live service, and rolls back
-# to the version that was live before if the check fails. Needs the repository secrets
-# CLOUDFLARE_API_TOKEN (a token from the "Edit Cloudflare Workers" template) and CLOUDFLARE_ACCOUNT_ID;
+# to the version that was live before if the check fails or times out. Needs the repository secrets
+# CLOUDFLARE_API_TOKEN (Account: Workers Scripts Edit and Account Settings Read) and CLOUDFLARE_ACCOUNT_ID;
 # without them nothing is deployed, so forks are not affected.
 on:
   workflow_run:
@@ -18,10 +18,12 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    # A push to master whose CI passed and which is still master's head (re-running an old CI run does not
+    # deploy old code), or a run by hand on master.
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push')
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha == github.sha)
     outputs:
       ready: ${{ steps.secrets.outputs.ready }}
     steps:
@@ -40,44 +42,68 @@ jobs:
     needs: gate
     if: needs.gate.outputs.ready == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         # Explicit bash runs with pipefail: a failed deploy piped into tee fails the step.
         shell: bash
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       WRANGLER_SEND_METRICS: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26"
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - name: Remember the live version
+      # The Cloudflare secrets reach only the wrangler steps below.
+      - name: Remember what is live
         id: before
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          live="$(npx wrangler deployments status --json 2>/dev/null || true)"
+          live="$(npx wrangler deployments status --json || true)"
           id="$(printf '%s' "$live" | grep -oE '"version_id" *: *"[0-9a-f-]+"' | head -1 | grep -oE '[0-9a-f-]{36}' || true)"
-          echo "Live before this deploy: ${id:-none}"
+          if [ -z "$id" ]; then echo "::warning::Could not read the live version: there is nothing to roll back to."; fi
           echo "version=$id" >> "$GITHUB_OUTPUT"
+          # With a GitHub token configured the data cards must keep working after the deploy.
+          if npx wrangler secret list --format json 2>/dev/null | grep -q '"GITHUB_TOKEN"'; then
+            echo "profile=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "profile=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Deploy
         id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DEPLOY_URL: ${{ vars.DEPLOY_URL }}
         run: |
           npx wrangler deploy 2>&1 | tee deploy.log
           url="$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' deploy.log | head -1 || true)"
-          echo "url=${url:-${{ vars.DEPLOY_URL }}}" >> "$GITHUB_OUTPUT"
+          id="$(grep -oE 'Current Version ID: *[0-9a-f-]{36}' deploy.log | grep -oE '[0-9a-f-]{36}' | head -1 || true)"
+          echo "url=${url:-$DEPLOY_URL}" >> "$GITHUB_OUTPUT"
+          echo "version=$id" >> "$GITHUB_OUTPUT"
       - name: Check the live service
-        run: |
-          version="$(node -p "require('./package.json').version")"
-          bash scripts/check-live.sh "${{ steps.deploy.outputs.url }}" "$version" "${{ github.repository_owner }}"
+        # A check that hangs fails here, within the job's time, so the rollback below still runs.
+        timeout-minutes: 11
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          OWNER: ${{ github.repository_owner }}
+          EXPECT_VERSION_ID: ${{ steps.deploy.outputs.version }}
+          REQUIRE_PROFILE: ${{ steps.before.outputs.profile }}
+        run: bash scripts/check-live.sh "$URL" "$(node -p "require('./package.json').version")" "$OWNER"
       - name: Roll back
-        if: failure() && steps.deploy.outcome == 'success' && steps.before.outputs.version != ''
+        if: (failure() || cancelled()) && steps.deploy.outcome == 'success' && steps.before.outputs.version != ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VERSION: ${{ steps.before.outputs.version }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
-          npx wrangler rollback "${{ steps.before.outputs.version }}" -y \
-            -m "Automatic rollback: the live check failed for ${{ github.event.workflow_run.head_sha || github.sha }}"
-          echo "::error::The live check failed; rolled back to ${{ steps.before.outputs.version }}."
+          npx wrangler rollback "$VERSION" -y -m "Automatic rollback: the live check failed for ${SHA:0:12}"
+          echo "::error::The live check failed; rolled back to $VERSION."
