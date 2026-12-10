@@ -223,8 +223,35 @@ try {
     ),
     true,
   );
+  // A language chosen on one card stays when the theme or the username changes; the page's language
+  // applies to every card.
+  const languages = await evaluate<string[]>(`(()=>{
+    const select=document.querySelector('[data-component="stats"] [data-param="locale"]'),seen=[];
+    select.value="de";select.dispatchEvent(new Event("change",{bubbles:true}));
+    const theme=document.getElementById("theme");theme.value="dark";theme.dispatchEvent(new Event("change"));
+    seen.push(select.value);
+    document.getElementById("global").requestSubmit();
+    seen.push(select.value,document.querySelector('[data-component="stats"] code').textContent);
+    const locale=document.getElementById("locale");locale.value="ja";locale.dispatchEvent(new Event("change"));
+    seen.push(select.value);
+    return seen;
+  })()`);
+  assert.equal(languages[0], 'de', 'a theme change keeps the language of a card');
+  assert.equal(languages[1], 'de', 'Update all keeps the language of a card');
+  assert.match(languages[2], /locale=de/);
+  assert.equal(languages[3], 'ja', 'the page language applies to every card');
+  // The gallery's address takes the theme and language as images do, and shows the canonical spelling.
+  await command('Page.navigate', { url: `${origin}/?locale=zh_cn&theme=Dark` });
+  let spelled = '';
+  for (let i = 0; i < 100 && !spelled; i++) {
+    spelled = await evaluate<string>(
+      'document.readyState==="complete"&&location.search.includes("zh-CN")?[location.search,document.getElementById("locale").value,document.getElementById("theme").value].join(" "):""',
+    ).catch(() => '');
+    if (!spelled) await delay(100);
+  }
+  assert.equal(spelled, '?locale=zh-CN&theme=dark zh-CN dark');
   console.log(
-    'Chrome gallery integration passed: metadata-driven controls, available image decoding, disabled previews, and independent form updates',
+    'Chrome gallery integration passed: metadata-driven controls, available image decoding, disabled previews, independent form updates, card languages and canonical gallery addresses',
   );
 } finally {
   // Ask Chrome to close with all its helper processes, then force it if it does not.

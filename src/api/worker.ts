@@ -174,18 +174,25 @@ export function createWorker(dependencies: WorkerDependencies = {}) {
           return deliver(request, imageError('Render rate limiter is unavailable', 503, 60, theme));
         }
       }
-      const response = await renderImage(resolved, runtime);
-      if (
-        cache &&
-        isImageResponse(response, resolved.options.format) &&
-        !/(?:no-store|private)/i.test(response.headers.get('cache-control') ?? '')
-      ) {
-        try {
-          ctx.waitUntil(cache.put(key, response.clone()).catch(() => {}));
-        } catch {
-          /* cache write is best effort */
-        }
+      // Workers may cancel a request's unfinished work when its client disconnects (an image proxy that
+      // stops waiting for a slow GitHub load). waitUntil lets the render finish for up to 30 s more, so its
+      // data and image are cached for later requests and its load slot is freed when it ends. The cache
+      // copy is taken in a callback registered before the await, so before deliver() drops the body.
+      const rendering = renderImage(resolved, runtime);
+      const stored = rendering.then((response) => {
+        if (
+          cache &&
+          isImageResponse(response, resolved.options.format) &&
+          !/(?:no-store|private)/i.test(response.headers.get('cache-control') ?? '')
+        )
+          return cache.put(key, response.clone());
+      });
+      try {
+        ctx.waitUntil(stored.catch(() => {}));
+      } catch {
+        /* finishing after a disconnect and the cache write are best effort */
       }
+      const response = await rendering;
       return deliver(request, response);
     },
   };

@@ -10,7 +10,7 @@ import type { Registry } from '../core/registry.ts';
 import { GitHubError } from '../providers/github.ts';
 import { DataError } from '../core/data.ts';
 import type { Component, RenderOptions, DataSource, ThemeName } from '../core/types.ts';
-import { gallery } from './gallery.ts';
+import { gallery, canonicalGalleryPath } from './gallery.ts';
 import { svg, escapeXml, textWidth } from '../renderers/svg.ts';
 import { theme as palette, themeNames } from '../themes/index.ts';
 import { mergeColorSchemes } from '../core/registry.ts';
@@ -236,7 +236,14 @@ export async function handle(request: Request, runtime: Runtime = {}): Promise<R
     });
   let response: Response;
   try {
-    if (url.pathname === '/')
+    const canonicalGallery = url.pathname === '/' ? canonicalGalleryPath(url) : undefined;
+    if (canonicalGallery)
+      // Not permanent: the tag a spelling selects can change when a language is added.
+      response = new Response(null, {
+        status: 302,
+        headers: { Location: canonicalGallery, 'Cache-Control': 'no-store' },
+      });
+    else if (url.pathname === '/')
       response = new Response(
         gallery(registry, {
           customPixels: runtime.allowPixelRender === true,

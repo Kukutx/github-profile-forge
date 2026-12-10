@@ -78,6 +78,29 @@ function oneOf(name: string, values: readonly string[]): string {
  * writes cn for Simplified Chinese and kr for Korean (the tag of Kanuri), and jp is a frequent slip.
  */
 const languageAliases: Readonly<Record<string, string>> = Object.freeze({ cn: 'zh-CN', kr: 'ko', jp: 'ja' });
+/** A tag's language with its likely script and region (zh: zh, Hans, CN), or undefined for a non-tag. */
+function maximized(tag: string): { language: string; script?: string; region?: string } | undefined {
+  try {
+    const { language, script, region } = new Intl.Locale(tag).maximize();
+    return { language, script, region };
+  } catch {
+    return undefined;
+  }
+}
+type Declared = readonly { value: string; language: string; script?: string; region?: string }[];
+/** Declared tags, maximized once per published list: the registry freezes its lists. */
+const declaredTags = new WeakMap<readonly string[], Declared>();
+function declared(values: readonly string[]): Declared {
+  const known = declaredTags.get(values);
+  if (known) return known;
+  const tags = values.flatMap((value) => {
+    const locale = maximized(value);
+    return locale ? [{ value, ...locale }] : [];
+  });
+  // A list that may still change is worked out again on each call.
+  if (Object.isFrozen(values)) declaredTags.set(values, tags);
+  return tags;
+}
 /**
  * The declared language tag that serves a requested one: the same language and script, preferring the
  * same region. So zh, zh_cn and zh-Hans give zh-CN; zh-HK and zh-Hant give zh-TW; pt and pt-PT give
@@ -86,21 +109,13 @@ const languageAliases: Readonly<Record<string, string>> = Object.freeze({ cn: 'z
 export function matchLanguage(raw: string, values: readonly string[]): string | undefined {
   const tag = raw.trim().replaceAll('_', '-');
   if (!tag || tag.length > 64) return undefined;
-  const maximized = (value: string) => {
-    try {
-      return new Intl.Locale(value).maximize();
-    } catch {
-      return undefined; // Not a language tag.
-    }
-  };
   const alias = tag.toLowerCase();
   const wanted = maximized(Object.hasOwn(languageAliases, alias) ? languageAliases[alias] : tag);
   if (!wanted) return undefined;
-  const same = values.flatMap((value) => {
-    const locale = maximized(value);
-    return locale?.language === wanted.language && locale.script === wanted.script ? [{ value, locale }] : [];
-  });
-  return (same.find(({ locale }) => locale.region === wanted.region) ?? same[0])?.value;
+  const same = declared(values).filter(
+    (locale) => locale.language === wanted.language && locale.script === wanted.script,
+  );
+  return (same.find((locale) => locale.region === wanted.region) ?? same[0])?.value;
 }
 function normalizeSet(name: string, values: readonly string[], raw: string): string {
   const chosen = new Set<string>();

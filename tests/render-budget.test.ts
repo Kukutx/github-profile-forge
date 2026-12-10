@@ -131,3 +131,81 @@ test("a global ceiling limits costly work from all clients, after each client's 
   assert.equal((await get('/api/streak?username=one&theme=dark', '192.0.2.3'))[0], 200);
   assert.equal((await get('/api/typing', '192.0.2.3'))[0], 200);
 });
+
+test('a render outlives a client that leaves: it is handed to waitUntil before its GitHub load ends', async () => {
+  let release!: () => void, started!: () => void;
+  const gate = new Promise<void>((r) => (release = r)),
+    loading = new Promise<void>((r) => (started = r));
+  const stored: string[] = [];
+  const worker = createWorker({
+    getCache: () => ({
+      match: async () => undefined,
+      put: async (key) => {
+        stored.push(new URL(key.url).searchParams.get('username') ?? '');
+      },
+    }),
+    createProvider: () => ({
+      profile: async (u) => {
+        started();
+        await gate; // GitHub is slow to answer.
+        return profile(u);
+      },
+    }),
+  });
+  const waits: Promise<unknown>[] = [];
+  const env: WorkerEnv = {
+    GITHUB_TOKEN: 't',
+    ASSETS: { fetch: async () => new Response('') },
+    RENDER_LIMITER: { limit: async () => ({ success: true }) },
+  };
+  const answer = worker.fetch(new Request('https://forge.test/api/streak?username=slow'), env, {
+    waitUntil: (p) => waits.push(p),
+  });
+  await loading;
+  // Workers cancel what a request still awaits when its client disconnects, unless waitUntil holds it.
+  assert.equal(waits.length, 1, 'the render is held by waitUntil while GitHub is loading');
+  release();
+  assert.equal((await answer).status, 200);
+  await Promise.all(waits);
+  assert.deepEqual(stored, ['slow'], 'the image went into the edge cache');
+});
+
+test('a HEAD or 304 answer to a cache miss still stores the whole image', async () => {
+  const stored: number[] = [];
+  const worker = createWorker({
+    getCache: () => ({
+      match: async () => undefined,
+      put: async (_key, response) => {
+        stored.push((await response.arrayBuffer()).byteLength);
+      },
+    }),
+    createProvider: () => ({ profile: async (u) => profile(u) }),
+  });
+  const env: WorkerEnv = {
+    GITHUB_TOKEN: 't',
+    ASSETS: { fetch: async () => new Response('') },
+    RENDER_LIMITER: { limit: async () => ({ success: true }) },
+  };
+  // The answer drops the body; the copy for the cache is taken before that.
+  for (const [init, status] of [
+    [{ method: 'HEAD' }, 200],
+    [{ headers: { 'if-none-match': '*' } }, 304],
+  ] as const) {
+    const waits: Promise<unknown>[] = [];
+    const response = await worker.fetch(
+      new Request('https://forge.test/api/streak?username=one', init),
+      env,
+      {
+        waitUntil: (p) => waits.push(p),
+      },
+    );
+    assert.equal(response.status, status);
+    assert.equal(response.body, null);
+    await Promise.all(waits);
+  }
+  assert.equal(stored.length, 2);
+  assert.ok(
+    stored.every((bytes) => bytes > 500),
+    String(stored),
+  );
+});

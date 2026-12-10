@@ -2,7 +2,8 @@ import { themeNames } from '../themes/index.ts';
 import type { Component, ParameterSpec } from '../core/types.ts';
 import { escapeXml } from '../renderers/svg.ts';
 import type { Registry } from '../core/registry.ts';
-import { localeNames } from '../components/kit.ts';
+import { localeNames, localeParameter } from '../components/kit.ts';
+import { parseValue, themeModes } from '../core/options.ts';
 import { galleryClientScript } from './gallery-client.ts';
 
 const esc = escapeXml;
@@ -11,6 +12,37 @@ export interface GalleryConfiguration {
   profileAvailable: boolean;
   /** Username filled in on first visit; empty shows a placeholder. */
   defaultUsername?: string;
+}
+/** The spelling of a gallery query value that its controls hold, read as images read it; undefined if none. */
+const gallerySpellings: Readonly<Record<string, (given: string) => string | undefined>> = Object.freeze({
+  theme: (given: string) => themeModes.find((mode) => mode === given.toLowerCase()),
+  locale: (given: string) => {
+    try {
+      return String(parseValue('locale', localeParameter, given));
+    } catch {
+      return undefined;
+    }
+  },
+});
+/**
+ * The gallery takes ?theme= and ?locale= spelled as images take them (theme=Dark, locale=zh_CN, cn or pt),
+ * while its controls hold one spelling each. Returns the gallery's address with those values in that
+ * spelling and a value no image takes left out, or undefined when the address already is so.
+ */
+export function canonicalGalleryPath(url: URL): string | undefined {
+  const query = new URLSearchParams(url.search);
+  let changed = false;
+  for (const [name, spell] of Object.entries(gallerySpellings)) {
+    const given = query.get(name);
+    if (given === null) continue;
+    const value = spell(given);
+    if (value === given) continue;
+    changed = true;
+    if (value === undefined) query.delete(name);
+    else query.set(name, value);
+  }
+  const search = query.toString();
+  return changed ? `${url.pathname}${search ? `?${search}` : ''}` : undefined;
 }
 
 function field(name: string, spec: ParameterSpec): string {
