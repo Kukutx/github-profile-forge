@@ -250,8 +250,84 @@ try {
     if (!spelled) await delay(100);
   }
   assert.equal(spelled, '?locale=zh-CN&theme=dark zh-CN dark');
+  // A typing banner of several lines draws one line at a time, as an image (as GitHub shows it) and
+  // inline. Each line ends left of the one before, so a line still drawn under a later one shows as
+  // ink right of the later line's end. Slots of 3 s: each line is typed by 1.5 s into its slot.
+  const banner = `${origin}/api/typing?lines=Typing%20banner%20first%20line;Second%20line;Third&cursor=true&size=20&duration=2&pause=1`;
+  const svgText = await (await fetch(banner)).text();
+  const ends = Array.from(
+    svgText.matchAll(/<text x="(\d+)"[^>]*textLength="(\d+)"/g),
+    (m) => Number(m[1]) + Number(m[2]),
+  ).slice(0, 3);
+  assert.ok(ends[0] > ends[1] + 40 && ends[1] > ends[2] + 40, `line ends ${ends}`);
+  await command('Emulation.setDeviceMetricsOverride', {
+    width: 600,
+    height: 400,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  // An empty page of the check server's origin (from about:blank, Chrome did not load the images).
+  await command('Page.navigate', { url: `${origin}/health` });
+  let blank = false;
+  for (let i = 0; i < 100 && !blank; i++) {
+    blank = await evaluate<boolean>(`document.readyState==="complete"&&location.pathname==="/health"&&
+      (document.open(),document.write("<!doctype html><body style=margin:0></body>"),document.close(),true)`).catch(
+      () => false,
+    );
+    if (!blank) await delay(100);
+  }
+  assert.ok(blank, 'Blank page did not load');
+  // The rightmost column with ink in the text band of the 480×78 banner whose top is at `top`.
+  async function inkEnd(top: number): Promise<number> {
+    const shot = await command<{ data: string }>('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: 0, y: top, width: 480, height: 78, scale: 1 },
+    });
+    return evaluate<number>(`(async()=>{
+      const img=new Image();img.src="data:image/png;base64,${shot.data}";await img.decode();
+      const c=document.createElement("canvas");c.width=img.width;c.height=img.height;
+      const ctx=c.getContext("2d");ctx.drawImage(img,0,0);const d=ctx.getImageData(0,0,c.width,c.height).data;
+      const bg=(22*c.width+c.width-20)*4;let end=-1;
+      for(let y=20;y<62;y++)for(let x=8;x<c.width-10;x++){const p=(y*c.width+x)*4;
+        if(Math.max(Math.abs(d[p]-d[bg]),Math.abs(d[p+1]-d[bg+1]),Math.abs(d[p+2]-d[bg+2]))>64)end=Math.max(end,x);}
+      return end;
+    })()`);
+  }
+  const showsOnly = (end: number, line: number, where: string) =>
+    assert.ok(
+      end > ends[line] - 30 && end <= ends[line] + 6,
+      `${where}: ink ends at ${end}, line ${line + 1} at ${ends[line]}`,
+    );
+  // Inline, at chosen moments of the paused animation; typed once, the last line stays alone.
+  for (const [repeat, moments] of [
+    ['true', [2.5, 5.5, 8.5]],
+    ['false', [2.5, 5.5, 8.5, 12]],
+  ] as const) {
+    const markup = await (await fetch(`${banner}&repeat=${repeat}`)).text();
+    await evaluate(`document.body.style.margin="0";document.body.innerHTML=${JSON.stringify(markup)};
+      document.querySelector("svg").pauseAnimations()`);
+    for (const t of moments) {
+      await evaluate(`(async()=>{document.querySelector("svg").setCurrentTime(${t});
+        for(let i=0;i<2;i++)await new Promise(r=>requestAnimationFrame(r));})()`);
+      showsOnly(await inkEnd(0), Math.min(2, Math.floor(t / 3)), `inline, repeat=${repeat}, ${t} s`);
+    }
+  }
+  // As an image, as GitHub shows it: an image's animation clock cannot be set, and headless Chrome
+  // starts it only when the image is first drawn, so the check waits for the state typed once ends
+  // in. Every line stacked would show as ink right of the last line. The last line must show alone in
+  // six samples in a row, half a second apart: longer than it shows before the animation ends.
+  await evaluate(`(async()=>{document.body.innerHTML='<img src="${banner}&repeat=false" style="display:block">';
+    await document.images[0].decode();})()`);
+  let alone = 0,
+    last = -1;
+  for (let i = 0; i < 60 && alone < 6; i++) {
+    last = await inkEnd(0);
+    alone = last > ends[2] - 30 && last <= ends[2] + 6 ? alone + 1 : 0;
+    await delay(500);
+  }
+  assert.equal(alone, 6, `image, repeat=false: ink ends at ${last}, the last line at ${ends[2]}`);
   console.log(
-    'Chrome gallery integration passed: metadata-driven controls, available image decoding, disabled previews, independent form updates, card languages and canonical gallery addresses',
+    'Chrome gallery integration passed: metadata-driven controls, available image decoding, disabled previews, independent form updates, card languages, canonical gallery addresses and typing banner lines',
   );
 } finally {
   // Ask Chrome to close with all its helper processes, then force it if it does not.

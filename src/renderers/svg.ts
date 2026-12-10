@@ -82,17 +82,19 @@ export function isWide(grapheme: string): boolean {
     /\p{Emoji_Presentation}|\u{FE0F}/u.test(grapheme)
   );
 }
+const rightToLeft =
+  /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Samaritan}\p{Script=Mandaic}\p{Script=Adlam}\p{Script=Hanifi_Rohingya}]/u;
 /** Whether text reads right to left: its first letter belongs to a right-to-left script. */
 export function isRightToLeft(value: string): boolean {
   const first = /\p{L}/u.exec(value)?.[0];
-  return (
-    first !== undefined &&
-    /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Samaritan}\p{Script=Mandaic}\p{Script=Adlam}\p{Script=Hanifi_Rohingya}]/u.test(
-      first,
-    )
-  );
+  return first !== undefined && rightToLeft.test(first);
 }
-function graphemeEm(g: string): number {
+/** Whether text has a letter of a right-to-left script anywhere. */
+export function hasRightToLeft(value: string): boolean {
+  return rightToLeft.test(value);
+}
+/** Estimated advance of one grapheme in a sans-serif font, in em. */
+export function graphemeEm(g: string): number {
   if (isWide(g)) return 1;
   const c = g[0];
   if (c === ' ') return 0.28;

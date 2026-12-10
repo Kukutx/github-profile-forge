@@ -91,7 +91,9 @@ export function parseInvocation(registry: Registry, args: readonly string[]): In
   const extension = extname(out).slice(1).toLowerCase();
   if (formats.includes(extension as Format) && extension !== options.format)
     throw new InputError(
-      `--out ends in .${extension} but the format is ${options.format}; pass --format ${extension}`,
+      component.formats.includes(extension as Format)
+        ? `--out ends in .${extension} but the format is ${options.format}; pass --format ${extension}`
+        : `--out ends in .${extension}, but ${id} makes only ${component.formats.join(', ')}; end it in .${options.format}`,
     );
   return { kind: 'render', component, options, out };
 }

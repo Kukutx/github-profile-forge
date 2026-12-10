@@ -189,6 +189,7 @@ Formats: svg. No profile data.
 | `duration` | Seconds per line | integer 2–12 | `4` |
 | `pause` | Extra seconds each full line stays | integer 0–10 | `0` |
 | `motion` | Animate | `true` or `false` | `true` |
+| `repeat` | Repeat (otherwise type once and keep the last line) | `true` or `false` | `true` |
 | `cursor` | Blinking cursor | `true` or `false` | `false` |
 | `font` | Font | `monospace`, `sans-serif`, `serif` | `monospace` |
 | `size` | Font size (0 fits the text) | integer 0–64 | `0` |

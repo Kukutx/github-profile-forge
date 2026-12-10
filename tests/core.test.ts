@@ -21,7 +21,8 @@ const sample: ProfileData = {
 };
 const provider: DataProvider = { profile: async () => sample };
 test('registry and validated options', async () => {
-  assert.equal(registry.list().length, 9);
+  // Built-in images are checked by id in compatibility.test.ts; adding an image must not break a test.
+  assert.ok(registry.list().every((c) => registry.get(c.id) === c));
   assert.throws(() => optionsFrom(new URLSearchParams('username=<script>')));
   assert.throws(() => optionsFrom(new URLSearchParams('frames=49')));
   assert.throws(() => optionsFrom(new URLSearchParams('theme=unknown')));

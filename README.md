@@ -58,6 +58,7 @@ Some examples of what each image adds:
 - `languages?limit=8&exclude=html,css&layout=compact`
 - `streak?dates=false`, `heatmap?labels=false`
 - `typing?lines=First;Second;Third&pause=2&cursor=true&font=sans-serif&center=true&width=600`
+- `typing?text=Hello&repeat=false` types the text once and keeps it.
 - `balote?format=gif&bg=transparent&seed=7`
 
 Choices from a list match in any case (`theme=Dark` works). `locale` also takes other spellings and regions of a language, such as `zh`, `zh_TW`, `zh-Hant`, `pt` or `en-US`, and the `cn` and `kr` of github-readme-stats. Parameters an image does not know are ignored, so you can add `&v=2` to make GitHub fetch it again.
@@ -93,7 +94,7 @@ Settings, in `wrangler.jsonc` under `vars`:
 
 Custom pixel scenes take from about 0.1 seconds of CPU (SVG, PNG) to over a second (GIF) each, far more than the free plan's 10 ms per request: set `ALLOW_PIXEL_RENDER` to `1` only on the Workers Paid plan.
 
-Images are cached at the edge (Cloudflare documents this cache for Workers on a custom domain). Only work that costs is rate limited: fetching a profile that is not in memory yet, and custom pixel renders. Each client gets 30 per minute (per address, IPv6 per /64, at each Cloudflare location; `RENDER_LIMITER`) and all clients together 120 per minute (`GLOBAL_LIMITER`, optional). Redrawing a loaded profile in another theme, language or color, the typing banner and the default pixel scenes are free; the scenes are built at deploy time (two scenes, nine themes, three formats). Both limits are set in `wrangler.jsonc` under `ratelimits`; change a `namespace_id` if it collides with another limiter in your account.
+Images are cached at the edge (Cloudflare documents this cache for Workers on a custom domain). Only work that costs is rate limited: fetching a profile that is not in memory yet, and custom pixel renders. Each client gets 30 per minute (per address, IPv6 per /64, at each Cloudflare location; `RENDER_LIMITER`) and all clients together 120 per minute (`GLOBAL_LIMITER`, optional). Redrawing a loaded profile in another theme, language or color, the typing banner and the default pixel scenes are free; the scenes are built at deploy time, in every theme and format. Both limits are set in `wrangler.jsonc` under `ratelimits`; change a `namespace_id` if it collides with another limiter in your account.
 
 Check a deployment locally before publishing:
 
