@@ -436,6 +436,22 @@ test('an empty calendar says so on the snake, and a bad cache namespace keeps he
   assert.equal(image.headers.get('content-type'), 'image/svg+xml');
 });
 
+test('health names the deployed Worker version when the runtime provides it', async () => {
+  const ctx = { waitUntil() {} };
+  const assets = { fetch: async () => new Response('', { status: 404 }) };
+  const health = async (env: Parameters<typeof worker.fetch>[1]) =>
+    (await (await worker.fetch(request('/health'), env, ctx)).json()) as Record<string, unknown>;
+  const deployed = await health({
+    ASSETS: assets,
+    VERSION_METADATA: { id: '3f2a9c1e-0b7d-4c55-9e10-2d4b6a8f1c33' },
+  });
+  assert.equal(deployed.versionId, '3f2a9c1e-0b7d-4c55-9e10-2d4b6a8f1c33');
+  assert.equal(deployed.ok, true);
+  // Without the binding (Node, or a Worker without version_metadata) the field is left out.
+  assert.ok(!('versionId' in (await health({ ASSETS: assets }))));
+  assert.ok(!('versionId' in ((await (await handle(request('/health'), {})).json()) as object)));
+});
+
 test('choices match regardless of case and share the canonical cache key', () => {
   const c = registry.get('languages')!;
   const a = registry.options(

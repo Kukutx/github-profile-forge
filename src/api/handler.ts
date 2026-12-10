@@ -23,6 +23,8 @@ export interface Runtime {
   assets?: { fetch(request: Request): Promise<Response> };
   /** Username the gallery fills in on a first visit. */
   defaultUsername?: string;
+  /** The deployment's version id (Workers VERSION_METADATA), reported on /health. */
+  versionId?: string;
 }
 export interface ImageRequest {
   component: Component;
@@ -254,6 +256,8 @@ export async function handle(request: Request, runtime: Runtime = {}): Promise<R
       response = json({
         ok: true,
         version: cacheRevision,
+        // A deploy check compares it with the version id wrangler reports; absent outside Workers.
+        ...(runtime.versionId ? { versionId: runtime.versionId } : {}),
         profileAvailable: !!runtime.provider,
         customPixels: runtime.allowPixelRender === true,
       });
