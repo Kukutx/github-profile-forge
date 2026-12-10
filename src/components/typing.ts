@@ -9,11 +9,14 @@ const collapse = (line: string) => line.replace(/[ \t\r\n]+/g, ' ').trim();
 /** Estimated advance of a character in em. Monospace: one cell, about 1.5 for wide characters. */
 const advance = (g: string, font: string) => (font === 'monospace' ? (isWide(g) ? 1 : 0.65) : graphemeEm(g));
 /**
- * Scripts whose letters join their neighbours. Drawn one element per character, Firefox shapes their
- * letters apart, so their lines are uncovered by a sweep instead.
+ * Text that Chrome, Firefox and WebKit were seen to draw alike one element per character and in one
+ * piece: these scripts, with the characters all scripts share (spaces, digits, punctuation, symbols,
+ * emoji) and combining marks. Devanagari, Bengali and Malayalam conjuncts are one character for the
+ * segmenter of Unicode 15.1 and later. In other scripts letters join or combine across characters
+ * (Arabic, Kannada, Gurmukhi, Tamil, Sinhala, Burmese and more), so their lines are uncovered by a sweep.
  */
-const joining =
-  /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Mongolian}\p{Script=Nko}\p{Script=Mandaic}\p{Script=Manichaean}\p{Script=Psalter_Pahlavi}\p{Script=Adlam}\p{Script=Hanifi_Rohingya}\p{Script=Sogdian}\p{Script=Phags_Pa}]/u;
+const stepped =
+  /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Tibetan}\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Malayalam}\p{Script=Hebrew}\p{Script=Thaana}\p{Script=Common}\p{Script=Inherited}]*$/u;
 /** SMIL key times: at most five decimals, no leading zero. */
 const time = (t: number) => String(+t.toFixed(5)).replace(/^0\./, '.');
 /** values and keyTimes; equal neighbouring times keep the later value, since key times must not decrease. */
@@ -136,7 +139,7 @@ export const typing: Component = {
         plain: `${open}${escapeXml(value)}</text>`,
         stops,
         rtl,
-        sweep: joining.test(value),
+        sweep: !stepped.test(value),
       };
     });
     const n = lines.length,

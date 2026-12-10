@@ -415,6 +415,44 @@ test('typing right-to-left text: Hebrew steps from the right, joining scripts ar
   assert.deepEqual(animated(arabic, 'x', arabic.indexOf(`<rect x="${ar}`)), [ar, ax - 4, ax - 4]);
 });
 
+test('typing steps one element per character only in scripts drawn alike that way, and sweeps the rest', async () => {
+  // Seen drawn alike one element per character and in one piece in Chrome, Firefox and WebKit.
+  for (const text of [
+    'Hello, world!',
+    'Привет',
+    'Γειά σου',
+    'שלום עולם',
+    'ދިވެހި',
+    '你好，世界',
+    'カタカナー',
+    '한국어',
+    'สวัสดี',
+    'ພາສາລາວ',
+    'ខ្មែរ',
+    'བོད་ཡིག',
+    'नमस्ते',
+    'ক্ষমা',
+    'ക്ഷേത്രം',
+    'Hi 👋 👨‍👩‍👧 🇮🇹',
+  ]) {
+    const svg = await svgOf('typing', `text=${encodeURIComponent(text)}`);
+    assert.match(svg, /<tspan>/, text);
+    assert.doesNotMatch(svg, /clipPath/, text);
+  }
+  // Devanagari, Bengali and Malayalam conjuncts are one character each.
+  for (const conjunct of ['क्ष', 'ক্ষ', 'ക്ഷ'])
+    assert.equal(
+      (await svgOf('typing', `text=${encodeURIComponent(conjunct)}`)).match(/<tspan>/g)?.length,
+      1,
+    );
+  // Letters that join or combine across characters would be drawn apart, so the line is swept.
+  for (const text of ['مرحبا', 'ಕನ್ನಡ', 'ਪ੍ਰਧਾਨ', 'ஸ்ரீ தமிழ்', 'ශ්‍රී ලංකා', 'မြန်မာ', 'తెలుగు', 'Hello ಕನ್ನಡ']) {
+    const svg = await svgOf('typing', `text=${encodeURIComponent(text)}`);
+    assert.doesNotMatch(svg, /<tspan>/, text);
+    assert.match(svg, /<clipPath id="typing">/, text);
+  }
+});
+
 test('typing collapses runs of spaces as SVG draws them, and scales right-to-left glyphs', async () => {
   assert.equal(
     await svgOf('typing', `text=${encodeURIComponent('a \t  b')}&cursor=true`),
