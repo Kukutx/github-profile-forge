@@ -335,6 +335,24 @@ test('typing banner: lines, pause, scripts, emoji, right-to-left text and empty 
   assert.doesNotMatch(await svgOf('typing', 'motion=false'), /<animate/);
 });
 
+test('typing reveals whole characters one at a time, and the cursor follows them', async () => {
+  const values = (svg: string, attribute: string) =>
+    new RegExp(`<animate attributeName="${attribute}" values="([^"]+)"[^>]*calcMode="discrete"`)
+      .exec(svg)?.[1]
+      .split(';')
+      .map(Number);
+  const svg = await svgOf('typing', 'text=Hello&cursor=true');
+  const width = Number(/textLength="(\d+)"/.exec(svg)![1]);
+  // Nothing, then the end of each monospace cell, then the whole text area (440 px) until the loop ends.
+  const ends = [1, 2, 3, 4, 5].map((k) => Math.round((k / 5) * width));
+  assert.deepEqual(values(svg, 'width'), [0, ...ends.slice(0, -1), 440, 440]);
+  // The cursor starts at the text and stands 2 px after each typed character.
+  assert.deepEqual(values(svg, 'x'), [20, ...ends.map((end) => 20 + end + 2), 20 + width + 2]);
+  // An emoji sequence is typed as one character.
+  const family = await svgOf('typing', `text=${encodeURIComponent('a\u{1F468}‍\u{1F469}‍\u{1F467}b')}`);
+  assert.equal(values(family, 'width')?.length, 5);
+});
+
 test('fitting text never splits a character and keeps short text unchanged', () => {
   assert.deepEqual(fitText('short', 12, 200), { text: 'short', size: 12 });
   const family = '\u{1F468}‍\u{1F469}‍\u{1F467}';
