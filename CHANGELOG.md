@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4
+
+### Fixed
+
+- Data cards (stats, streak, heatmap, languages, the snake and the others that read GitHub) failed on Cloudflare Workers with "GitHub API request failed or timed out": the request asked for a redirect mode Workers refuse, so it never left. The worker smoke test now sends a request to GitHub, so CI catches this.
+
 ## 0.4.3
 
 ### New

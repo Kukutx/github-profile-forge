@@ -98,7 +98,7 @@ Check a deployment locally before publishing:
 ```sh
 npm run worker:dev          # the Worker on http://127.0.0.1:8787
 npm run worker:check        # a dry-run build
-bash scripts/smoke-worker.sh   # real HTTP checks against a local Worker (build assets first)
+bash scripts/smoke-worker.sh   # real HTTP checks against a local Worker (build assets first; reaches api.github.com once)
 GITHUB_TOKEN=your_token npm run check:github -- your-username   # the token against GitHub
 ```
 
