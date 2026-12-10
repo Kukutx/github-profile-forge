@@ -42,15 +42,28 @@ async function claim(folder: string): Promise<boolean> {
   return true;
 }
 /**
+ * Points of a lock takeover: the lock of an ended build was found, the takeover folder is held, the
+ * ended build's lock is removed and the new one not made yet.
+ */
+export type TakeoverStep = 'stale' | 'recovering' | 'removed';
+/**
  * Take the build lock. A lock left by a build on this machine whose process has ended is taken over,
  * then that build's staging folders are removed; any other held lock fails with its path and owner.
  * Takeovers are serialized by a second folder held for a few milliseconds, and each checks that the
  * lock still has the ended owner it saw, so two builds that find the same stale lock never both hold it.
+ * `step` is awaited at each point of a takeover, so a test can order two builds' steps.
  */
-async function acquire(lock: string, parent: string, name: string, log: (message: string) => void) {
+async function acquire(
+  lock: string,
+  parent: string,
+  name: string,
+  log: (message: string) => void,
+  step: (point: TakeoverStep) => unknown,
+) {
   if (await claim(lock)) return;
   const seen = await ownerOf(lock);
   if (!isStale(seen)) throw held(lock, seen);
+  await step('stale');
   const recovering = `${lock}.recovering`;
   if (!(await claim(recovering))) {
     const other = await ownerOf(recovering);
@@ -59,10 +72,12 @@ async function acquire(lock: string, parent: string, name: string, log: (message
     );
   }
   try {
+    await step('recovering');
     const now = await ownerOf(lock);
     if (!isStale(now) || now?.pid !== seen?.pid || now?.started !== seen?.started) throw held(lock, now);
     log(`Recovering the lock of ended build process ${seen?.pid}`);
     await rm(lock, { recursive: true, force: true });
+    await step('removed');
     if (!(await claim(lock))) throw held(lock, await ownerOf(lock));
   } finally {
     await rm(recovering, { recursive: true, force: true });
@@ -77,6 +92,7 @@ export async function buildAssets(
   registry: Registry,
   publicDirectory = 'public',
   log: (message: string) => void = () => {},
+  step: (point: TakeoverStep) => unknown = () => {},
 ) {
   const root = resolve(publicDirectory),
     parent = dirname(root),
@@ -84,7 +100,7 @@ export async function buildAssets(
     destination = join(root, 'generated');
   const lock = join(parent, `.${name}-profile-forge-build.lock`);
   await mkdir(root, { recursive: true });
-  await acquire(lock, parent, name, log);
+  await acquire(lock, parent, name, log, step);
   let staging: string | undefined,
     backup: string | undefined,
     preserveBackup = false;
