@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.7
+
+### New
+
+- `typing?repeat=false` types the banner once and keeps the last line, as `repeat=false` does in readme-typing-svg; the cursor keeps blinking.
+
+### Fixed
+
+- The typing banner types one whole character at a time. It was revealed by a smooth sweep, so most moments of the typing showed a letter cut in half. An accented letter or an emoji sequence is one character, and right-to-left text is still typed from the right.
+- The command line no longer suggests a format an image does not have: `typing --out banner.png` said to pass `--format png`, which then failed. It now says that the typing banner is SVG only and that the file should end in `.svg`.
+
+### Development
+
+- Following the extension guide no longer breaks `npm test`: a test still expected exactly nine images. The test that the README lists every image never failed, since its pattern also matched an empty string; it now looks for the image's table row. The guide says to name a new theme in the README's theme list, which a test checks.
+
 ## 0.4.6
 
 ### Fixed
