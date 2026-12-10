@@ -1,13 +1,17 @@
 import type { Component } from '../core/types.ts';
 import { InputError } from '../core/options.ts';
-import { escapeXml, graphemes, isRightToLeft, isWide, textWidth } from '../renderers/svg.ts';
+import { escapeXml, graphemeEm, graphemes, isRightToLeft, isWide } from '../renderers/svg.ts';
 import { cardKit, cardParameters } from './kit.ts';
 
 const MAX_LINES = 8;
-/** Advance of each character in em. Monospace: one cell per character, about 1.5 for wide ones. */
-function advances(value: string, font: string): number[] {
-  return graphemes(value).map((g) => (font === 'monospace' ? (isWide(g) ? 1 : 0.65) : textWidth(g, 1)));
-}
+/** Estimated advance of a character in em. Monospace: one cell, about 1.5 for wide characters. */
+const advance = (g: string, font: string) => (font === 'monospace' ? (isWide(g) ? 1 : 0.65) : graphemeEm(g));
+/**
+ * Scripts whose letters join their neighbours. Drawn one element per character, Firefox shapes their
+ * letters apart, so their lines are uncovered by a sweep instead.
+ */
+const joining =
+  /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Mongolian}\p{Script=Nko}\p{Script=Mandaic}\p{Script=Manichaean}\p{Script=Psalter_Pahlavi}\p{Script=Adlam}\p{Script=Hanifi_Rohingya}\p{Script=Sogdian}\p{Script=Phags_Pa}]/u;
 /** SMIL key times: at most five decimals, no leading zero. */
 const time = (t: number) => String(+t.toFixed(5)).replace(/^0\./, '.');
 /** values and keyTimes; equal neighbouring times keep the later value, since key times must not decrease. */
@@ -105,23 +109,35 @@ export const typing: Component = {
       clipWidth = W - 40,
       maxSize = Math.round((H - 26) * 0.45),
       y = Math.round(H / 2 + 11);
-    // Monospace estimates are close, so glyphs may scale to the exact width; other fonts adjust spacing only.
-    const adjust = font === 'monospace' ? 'spacingAndGlyphs' : 'spacing';
     const layout = lines.map((value) => {
-      const em = advances(value, font),
+      const parts = graphemes(value),
+        em = parts.map((g) => advance(g, font)),
         total = em.reduce((a, b) => a + b, 0),
-        u = Math.max(0.65, total);
+        u = Math.max(0.65, total),
+        rtl = isRightToLeft(value);
       const size = fixedSize || Math.max(10, Math.min(maxSize, Math.floor(area / u)));
       const width = Math.min(area, Math.ceil(u * size));
       const x = center ? Math.round((W - width) / 2) : 20;
-      const text = `<text x="${x}" y="${y}" font-size="${size}" font-family="${font}" fill="${k.palette.accent}" textLength="${width}" lengthAdjust="${adjust}">${escapeXml(value)}</text>`;
-      // Where each character ends, in pixels from the start of the line: the text is drawn width wide.
+      // Monospace estimates are close, so glyphs may scale to the exact width; other fonts adjust spacing only.
+      const adjust = font === 'monospace' ? 'spacingAndGlyphs' : 'spacing';
+      const open = `<text x="${x}" y="${y}" font-size="${size}" font-family="${font}" fill="${k.palette.accent}" textLength="${width}" lengthAdjust="${adjust}">`;
+      // Where each character ends by the estimate, in pixels from the start of the line (drawn width wide).
       let sum = 0;
       const stops = em.map((n) => {
         sum += n;
         return Math.round((sum / total) * width);
       });
-      return { size, width, x, text, stops, rtl: isRightToLeft(value) };
+      return {
+        size,
+        width,
+        x,
+        parts,
+        open,
+        plain: `${open}${escapeXml(value)}</text>`,
+        stops,
+        rtl,
+        sweep: joining.test(value),
+      };
     });
     const n = lines.length,
       slot = duration + pause,
@@ -131,42 +147,61 @@ export const typing: Component = {
     let animated = '';
     let defs = '';
     layout.forEach((line, i) => {
-      // Each line owns one slot: typed over 3/4 of the duration, one whole character at a time, then
-      // shown whole until the slot ends.
+      // Each line owns one slot: typed over 3/4 of the duration, then shown whole until the slot ends.
       const begin = i / n,
         typed = (i * slot + duration * 0.75) / cycle,
-        end = (i + 1) / n,
-        last = line.stops.length - 1;
-      const at = (k: number) => begin + ((k + 1) / line.stops.length) * (typed - begin);
-      // The clip ends where the last typed character ends; the final step opens the whole text area.
-      const reveal: [number, number][] = [
-        [0, 0],
-        [begin, 0],
-        ...line.stops.map((w, k): [number, number] => [at(k), k === last ? clipWidth : w]),
-        [1, clipWidth],
-      ];
-      const steps = `calcMode="discrete" ${dur}`;
-      // Right-to-left text is revealed from its right edge, so the clip also moves left as it grows.
+        full = (i * slot + duration) / cycle,
+        end = (i + 1) / n;
+      const at = (k: number) => begin + ((k + 1) / line.parts.length) * (typed - begin);
       const right = line.x + line.width;
-      const moveX = line.rtl
-        ? `<animate attributeName="x" ${timeline(reveal.map(([t, w]) => [t, right - w]))} ${steps}/>`
-        : '';
-      // Without animation support the clip shows the whole line.
-      const id = n === 1 ? 'typing' : `typing-${i}`;
-      defs += `<clipPath id="${id}"><rect x="${line.rtl ? right - clipWidth : line.x}" y="12" width="${clipWidth}" height="${H - 26}"><animate attributeName="width" ${timeline(reveal)} ${steps}/>${moveX}</rect></clipPath>`;
-      let shown = `<g clip-path="url(#${id})">${line.text}</g>`;
+      let shown: string;
+      if (line.sweep) {
+        // A clip sweeps across the line; right-to-left text is uncovered from its right edge, so the clip
+        // also moves left as it grows. Without animation support the clip shows the whole line.
+        const reveal: [number, number][] = [
+          [0, 0],
+          [begin, 0],
+          [typed, line.width + 4],
+          [full, clipWidth],
+          [end, clipWidth],
+          [1, clipWidth],
+        ];
+        const moveX = line.rtl
+          ? `<animate attributeName="x" ${timeline(reveal.map(([t, w]) => [t, right - w]))} ${dur}/>`
+          : '';
+        const id = n === 1 ? 'typing' : `typing-${i}`;
+        defs += `<clipPath id="${id}"><rect x="${line.rtl ? right - clipWidth : line.x}" y="12" width="${clipWidth}" height="${H - 26}"><animate attributeName="width" ${timeline(reveal)} ${dur}/>${moveX}</rect></clipPath>`;
+        shown = `<g clip-path="url(#${id})">${line.plain}</g>`;
+      } else {
+        // One whole character more at each step, wherever the reader's font draws it. Hidden characters
+        // keep their place, so the line is laid out as when it is whole.
+        shown = `${line.open}${line.parts
+          .map(
+            (g, k) =>
+              `<tspan>${escapeXml(g)}<animate attributeName="visibility" values="hidden;visible" keyTimes="0;${time(at(k))}" calcMode="discrete" ${dur}/></tspan>`,
+          )
+          .join('')}</text>`;
+      }
       if (cursor) {
-        // Just after the last typed character: right of it, or left of it in right-to-left text.
+        // After the last typed character, where the width estimate puts its end: right of it, or left of
+        // it in right-to-left text. It glides with a sweep and steps with the characters.
         const top = y - Math.round(line.size * 0.8),
           from = line.rtl ? right : line.x,
           after = (w: number) => (line.rtl ? right - w - 4 : line.x + w + 2);
-        const move = timeline([
-          [0, from],
-          [begin, from],
-          ...line.stops.map((w, k): [number, number] => [at(k), after(w)]),
-          [1, after(line.width)],
-        ]);
-        shown += `<rect x="${from}" y="${top}" width="2" height="${Math.round(line.size * 0.95)}" fill="${k.palette.accent}"><animate attributeName="x" ${move} ${steps}/><animate attributeName="opacity" values="1;0" dur="1s" calcMode="discrete" repeatCount="indefinite"/></rect>`;
+        const move = line.sweep
+          ? `${timeline([
+              [0, from],
+              [begin, from],
+              [typed, after(line.width)],
+              [1, after(line.width)],
+            ])} ${dur}`
+          : `${timeline([
+              [0, from],
+              [begin, from],
+              ...line.stops.map((w, k): [number, number] => [at(k), after(w)]),
+              [1, after(line.width)],
+            ])} calcMode="discrete" ${dur}`;
+        shown += `<rect x="${from}" y="${top}" width="2" height="${Math.round(line.size * 0.95)}" fill="${k.palette.accent}"><animate attributeName="x" ${move}/><animate attributeName="opacity" values="1;0" dur="1s" calcMode="discrete" repeatCount="indefinite"/></rect>`;
       }
       if (n > 1) {
         const visibility = timeline([
@@ -178,10 +213,10 @@ export const typing: Component = {
       }
       animated += shown;
     });
-    const still = layout[0].text;
+    const still = layout[0].plain;
     const content = motion
       ? '<style>.pf-typing-static{display:none}@media(prefers-reduced-motion:reduce){.pf-typing-motion{display:none}.pf-typing-static{display:inline}}</style>' +
-        `<defs>${defs}</defs><g class="pf-typing-motion">${animated}</g><g class="pf-typing-static">${still}</g>`
+        `${defs ? `<defs>${defs}</defs>` : ''}<g class="pf-typing-motion">${animated}</g><g class="pf-typing-static">${still}</g>`
       : still;
     return { contentType: 'image/svg+xml', body: k.card(W, H, lines.join(' · '), content) };
   },

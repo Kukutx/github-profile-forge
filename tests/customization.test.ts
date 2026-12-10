@@ -178,7 +178,8 @@ test('every locale has every message, and locale changes words and number format
 });
 
 test('theme=auto carries a light and a dark copy, with ids kept apart, and only for SVG', async () => {
-  const svg = await svgOf('typing', 'theme=auto&lines=one;two');
+  // Arabic lines are uncovered by clip paths, whose ids the two copies must keep apart.
+  const svg = await svgOf('typing', `theme=auto&lines=${encodeURIComponent('مرحبا;سلام')}`);
   assert.match(svg, /prefers-color-scheme:dark/);
   assert.match(svg, new RegExp(themes.light.accent));
   assert.match(svg, new RegExp(themes.dark.accent));
@@ -335,22 +336,66 @@ test('typing banner: lines, pause, scripts, emoji, right-to-left text and empty 
   assert.doesNotMatch(await svgOf('typing', 'motion=false'), /<animate/);
 });
 
-test('typing reveals whole characters one at a time, and the cursor follows them', async () => {
-  const values = (svg: string, attribute: string) =>
-    new RegExp(`<animate attributeName="${attribute}" values="([^"]+)"[^>]*calcMode="discrete"`)
-      .exec(svg)?.[1]
-      .split(';')
-      .map(Number);
+/** The values of the first animation of an attribute, as numbers when they are. */
+function animated(svg: string, attribute: string, from = 0): (number | string)[] | undefined {
+  return new RegExp(`<animate attributeName="${attribute}" values="([^"]+)"`)
+    .exec(svg.slice(from))?.[1]
+    .split(';')
+    .map((v) => (/^-?\d+$/.test(v) ? Number(v) : v));
+}
+
+test('typing shows one whole character more at each step, and the cursor follows them', async () => {
   const svg = await svgOf('typing', 'text=Hello&cursor=true');
+  // Each character is its own element, hidden until its step: 5 steps over 3/4 of the 4 s loop.
+  const steps = Array.from(
+    svg.matchAll(
+      /<tspan>([^<]+)<animate attributeName="visibility" values="hidden;visible" keyTimes="0;([.\d]+)" calcMode="discrete" dur="4s" repeatCount="indefinite"\/><\/tspan>/g,
+    ),
+    (m) => [m[1], Number(m[2])],
+  );
+  assert.deepEqual(steps, [
+    ['H', 0.15],
+    ['e', 0.3],
+    ['l', 0.45],
+    ['l', 0.6],
+    ['o', 0.75],
+  ]);
+  assert.doesNotMatch(svg, /clipPath/);
+  // The cursor stands 2 px after the estimated end of each typed character (exact for monospace Latin).
   const width = Number(/textLength="(\d+)"/.exec(svg)![1]);
-  // Nothing, then the end of each monospace cell, then the whole text area (440 px) until the loop ends.
   const ends = [1, 2, 3, 4, 5].map((k) => Math.round((k / 5) * width));
-  assert.deepEqual(values(svg, 'width'), [0, ...ends.slice(0, -1), 440, 440]);
-  // The cursor starts at the text and stands 2 px after each typed character.
-  assert.deepEqual(values(svg, 'x'), [20, ...ends.map((end) => 20 + end + 2), 20 + width + 2]);
-  // An emoji sequence is typed as one character.
-  const family = await svgOf('typing', `text=${encodeURIComponent('a\u{1F468}‍\u{1F469}‍\u{1F467}b')}`);
-  assert.equal(values(family, 'width')?.length, 5);
+  assert.deepEqual(animated(svg, 'x'), [20, ...ends.map((end) => 20 + end + 2), 20 + width + 2]);
+  // An emoji sequence or a letter with a combining accent is one character.
+  const family = await svgOf('typing', `text=${encodeURIComponent('a\u{1F468}‍\u{1F469}‍\u{1F467}be\u0301')}`);
+  assert.equal(family.match(/<tspan>/g)?.length, 4);
+  // Without animation the line is one plain text element.
+  assert.match(
+    await svgOf('typing', 'text=Hello&motion=false'),
+    /lengthAdjust="spacingAndGlyphs">Hello<\/text>/,
+  );
+});
+
+test('typing right-to-left text: Hebrew steps from the right, joining scripts are swept from the right', async () => {
+  // Hebrew: whole characters in logical order; the browser places them right to left. The cursor
+  // stands 4 px left of each typed character's estimated end, measured from the right edge.
+  const hebrew = await svgOf('typing', `text=${encodeURIComponent('שלום עולם')}&cursor=true`);
+  assert.equal(hebrew.match(/<tspan>/g)?.length, 9);
+  const x = Number(/<text x="(\d+)"/.exec(hebrew)![1]),
+    width = Number(/textLength="(\d+)"/.exec(hebrew)![1]),
+    right = x + width;
+  const ends = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => Math.round((k / 9) * width));
+  assert.deepEqual(animated(hebrew, 'x'), [right, ...ends.map((end) => right - end - 4), x - 4]);
+  // Arabic letters change shape with their neighbours, so the line is uncovered by a clip that grows
+  // leftwards from the right edge, and the cursor glides with it.
+  const arabic = await svgOf('typing', `text=${encodeURIComponent('مرحبا بالعالم')}&cursor=true`);
+  assert.doesNotMatch(arabic, /<tspan>/);
+  const ax = Number(/<text x="(\d+)"/.exec(arabic)![1]),
+    aw = Number(/textLength="(\d+)"/.exec(arabic)![1]),
+    ar = ax + aw;
+  assert.match(arabic, new RegExp(`<clipPath id="typing"><rect x="${ar - 440}" `));
+  assert.deepEqual(animated(arabic, 'width'), [0, aw + 4, 440]);
+  assert.deepEqual(animated(arabic, 'x'), [ar, ar - aw - 4, ar - 440]);
+  assert.deepEqual(animated(arabic, 'x', arabic.indexOf(`<rect x="${ar}`)), [ar, ax - 4, ax - 4]);
 });
 
 test('typing with repeat=false types once and keeps the last line', async () => {
@@ -364,12 +409,15 @@ test('typing with repeat=false types once and keeps the last line', async () => 
     assert.doesNotMatch(a, /repeatCount/);
   }
   // The first line hides when the second starts; the second stays.
-  const visibility = (svg: string) =>
-    Array.from(svg.matchAll(/attributeName="visibility" values="([^"]+)"/g), (m) => m[1]);
-  assert.deepEqual(visibility(once), ['visible;hidden', 'hidden;visible']);
+  const lineVisibility = (svg: string) =>
+    Array.from(
+      svg.matchAll(/<g visibility="\w+"><animate attributeName="visibility" values="([^"]+)"/g),
+      (m) => m[1],
+    );
+  assert.deepEqual(lineVisibility(once), ['visible;hidden', 'hidden;visible']);
   // By default the banner starts again, so the last line hides at the end of the loop.
   const repeating = await svgOf('typing', 'lines=Hi;There&cursor=true');
-  assert.deepEqual(visibility(repeating), ['visible;hidden', 'hidden;visible;hidden']);
+  assert.deepEqual(lineVisibility(repeating), ['visible;hidden', 'hidden;visible;hidden']);
   assert.doesNotMatch(repeating, /fill="freeze"/);
 });
 

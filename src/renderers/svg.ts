@@ -92,7 +92,8 @@ export function isRightToLeft(value: string): boolean {
     )
   );
 }
-function graphemeEm(g: string): number {
+/** Estimated advance of one grapheme in a sans-serif font, in em. */
+export function graphemeEm(g: string): number {
   if (isWide(g)) return 1;
   const c = g[0];
   if (c === ' ') return 0.28;
