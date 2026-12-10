@@ -213,7 +213,8 @@ export const typing: Component = {
       }
       animated += shown;
     });
-    const still = layout[0].plain;
+    // The still image is the line the animation rests on: the first, or the last when typed once.
+    const still = layout[repeat ? 0 : n - 1].plain;
     const content = motion
       ? '<style>.pf-typing-static{display:none}@media(prefers-reduced-motion:reduce){.pf-typing-motion{display:none}.pf-typing-static{display:inline}}</style>' +
         `${defs ? `<defs>${defs}</defs>` : ''}<g class="pf-typing-motion">${animated}</g><g class="pf-typing-static">${still}</g>`

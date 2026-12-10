@@ -435,10 +435,13 @@ test('typing with repeat=false types once and keeps the last line', async () => 
       (m) => m[1],
     );
   assert.deepEqual(lineVisibility(once), ['visible;hidden', 'hidden;visible']);
+  // Readers who ask for reduced motion see the line the others end on.
+  assert.match(once, /<g class="pf-typing-static"><text [^>]*>There<\/text>/);
   // By default the banner starts again, so the last line hides at the end of the loop.
   const repeating = await svgOf('typing', 'lines=Hi;There&cursor=true');
   assert.deepEqual(lineVisibility(repeating), ['visible;hidden', 'hidden;visible;hidden']);
   assert.doesNotMatch(repeating, /fill="freeze"/);
+  assert.match(repeating, /<g class="pf-typing-static"><text [^>]*>Hi<\/text>/);
 });
 
 test('fitting text never splits a character and keeps short text unchanged', () => {
