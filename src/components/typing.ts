@@ -47,6 +47,12 @@ export const typing: Component = {
       group: 'content',
     },
     motion: { type: 'boolean', label: 'Animate', default: true, group: 'content' },
+    repeat: {
+      type: 'boolean',
+      label: 'Repeat (otherwise type once and keep the last line)',
+      default: true,
+      group: 'content',
+    },
     cursor: { type: 'boolean', label: 'Blinking cursor', default: false, group: 'content' },
     font: {
       type: 'enum',
@@ -77,6 +83,7 @@ export const typing: Component = {
       duration = Number(params.duration ?? 4),
       pause = Number(params.pause ?? 0),
       motion = params.motion !== false,
+      repeat = params.repeat !== false,
       font = String(params.font ?? 'monospace'),
       fixedSize = Number(params.size ?? 0),
       center = params.center === true,
@@ -119,7 +126,8 @@ export const typing: Component = {
     const n = lines.length,
       slot = duration + pause,
       cycle = slot * n,
-      dur = `dur="${cycle}s" repeatCount="indefinite"`;
+      // Typed once, every animation keeps its last value: the last line stays, whole.
+      dur = `dur="${cycle}s" ${repeat ? 'repeatCount="indefinite"' : 'fill="freeze"'}`;
     let animated = '';
     let defs = '';
     layout.forEach((line, i) => {
@@ -164,7 +172,7 @@ export const typing: Component = {
         const visibility = timeline([
           [0, i === 0 ? 'visible' : 'hidden'],
           [begin, 'visible'],
-          [end, 'hidden'],
+          ...(repeat || i < n - 1 ? [[end, 'hidden'] as [number, string]] : []),
         ]);
         shown = `<g visibility="${i === 0 ? 'visible' : 'hidden'}"><animate attributeName="visibility" ${visibility} calcMode="discrete" ${dur}/>${shown}</g>`;
       }

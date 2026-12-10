@@ -353,6 +353,26 @@ test('typing reveals whole characters one at a time, and the cursor follows them
   assert.equal(values(family, 'width')?.length, 5);
 });
 
+test('typing with repeat=false types once and keeps the last line', async () => {
+  const once = await svgOf('typing', 'lines=Hi;There&repeat=false&cursor=true');
+  // Only the cursors still blink for ever; every other animation plays once and keeps its last value.
+  const animations = once.match(/<animate [^>]*>/g)!;
+  const blinks = animations.filter((a) => a.includes('attributeName="opacity"'));
+  assert.equal(blinks.length, 2);
+  for (const a of animations.filter((a) => !blinks.includes(a))) {
+    assert.match(a, /fill="freeze"/);
+    assert.doesNotMatch(a, /repeatCount/);
+  }
+  // The first line hides when the second starts; the second stays.
+  const visibility = (svg: string) =>
+    Array.from(svg.matchAll(/attributeName="visibility" values="([^"]+)"/g), (m) => m[1]);
+  assert.deepEqual(visibility(once), ['visible;hidden', 'hidden;visible']);
+  // By default the banner starts again, so the last line hides at the end of the loop.
+  const repeating = await svgOf('typing', 'lines=Hi;There&cursor=true');
+  assert.deepEqual(visibility(repeating), ['visible;hidden', 'hidden;visible;hidden']);
+  assert.doesNotMatch(repeating, /fill="freeze"/);
+});
+
 test('fitting text never splits a character and keeps short text unchanged', () => {
   assert.deepEqual(fitText('short', 12, 200), { text: 'short', size: 12 });
   const family = '\u{1F468}‍\u{1F469}‍\u{1F467}';
