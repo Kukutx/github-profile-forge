@@ -5,7 +5,9 @@ name: Deploy
 # CLOUDFLARE_ACCOUNT_ID in a "production" environment that only master may use; without them nothing is
 # deployed, so forks are not affected.
 on:
-  workflow_run:
+  # The gate job only deploys a successful push run on master that is still master's head, in an
+  # environment only master may use, so this trigger never runs code from a pull request.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: [CI]
     types: [completed]
     branches: [master]
