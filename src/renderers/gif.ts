@@ -1,5 +1,6 @@
-// GIF89a with a global 256-color palette derived from all bounded frames.
-// Uses legal clear codes at bounded intervals; no native dependencies.
+// GIF89a with a global palette of 256 colors, or 255 where frames or a transparent background need one slot
+// for "show what is below", derived from all bounded frames. A frame stores only the rectangle that changed
+// since the one before it. No native dependencies.
 class Bytes {
   private data = new Uint8Array(1024);
   private length = 0;
@@ -34,39 +35,49 @@ function expanded(c: number): number {
   const channel = (shift: number) => Math.round((((c >>> shift) & 31) * 255) / 31);
   return (0xff000000 | channel(0) | (channel(5) << 8) | (channel(10) << 16)) >>> 0;
 }
-/** Palette index reserved for fully transparent pixels when the GIF is transparent. */
+/** Palette index of pixels that show what is below them, in a transparent GIF or one of several frames. */
 const TRANSPARENT = 255;
 function paletteFor(
   frames: readonly Uint32Array[],
   transparent: boolean,
+  size: number,
 ): { palette: RGB[]; quantized: boolean } {
   let counts = new Map<number, number>(),
     quantized = false;
-  for (const frame of frames)
-    for (const pixel of frame) {
-      const alpha = pixel >>> 24;
-      if (transparent && alpha === 0) continue;
-      if (alpha !== 255)
-        throw new Error('GIF pixels must be opaque, or fully transparent in a transparent GIF');
-      const c = quantized ? quantize(pixel) : pixel;
-      counts.set(c, (counts.get(c) ?? 0) + 1);
-      if (!quantized && counts.size > MAX_COLORS) {
-        const bins = new Map<number, number>();
-        for (const [color, n] of counts) {
-          const key = quantize(color);
-          bins.set(key, (bins.get(key) ?? 0) + n);
-        }
-        counts = bins;
-        quantized = true;
+  const count = (pixel: number, times: number) => {
+    const alpha = pixel >>> 24;
+    if (transparent && alpha === 0) return;
+    if (alpha !== 255)
+      throw new Error('GIF pixels must be opaque, or fully transparent in a transparent GIF');
+    const c = quantized ? quantize(pixel) : pixel;
+    counts.set(c, (counts.get(c) ?? 0) + times);
+    if (!quantized && counts.size > MAX_COLORS) {
+      const bins = new Map<number, number>();
+      for (const [color, n] of counts) {
+        const key = quantize(color);
+        bins.set(key, (bins.get(key) ?? 0) + n);
       }
+      counts = bins;
+      quantized = true;
     }
+  };
+  // Most pixels keep their color from frame to frame: count each color once per stretch of frames.
+  const last = frames[frames.length - 1],
+    since = new Uint8Array(last.length);
+  for (let f = 1; f < frames.length; f++)
+    for (let i = 0; i < last.length; i++)
+      if (frames[f][i] !== frames[f - 1][i]) {
+        count(frames[f - 1][i], f - since[i]);
+        since[i] = f;
+      }
+  for (let i = 0; i < last.length; i++) count(last[i], frames.length - since[i]);
   const color = (key: number) => rgb(quantized ? expanded(key) : key);
   if (!counts.size) return { palette: Array.from({ length: 256 }, () => [0, 0, 0] as RGB), quantized };
   const dominant = [...counts].reduce((a, b) => (a[1] >= b[1] ? a : b));
   const items = [...counts].filter(([c]) => c !== dominant[0]).map(([c, n]) => ({ rgb: color(c), n }));
   const boxes = items.length ? [items] : [];
-  // One slot holds the dominant color, and a transparent GIF reserves the last one.
-  while (boxes.length < (transparent ? 254 : 255)) {
+  // One slot holds the dominant color.
+  while (boxes.length < size - 1) {
     let best = -1,
       axis = 0,
       score = -1;
@@ -107,11 +118,67 @@ function paletteFor(
   while (p.length < 256) p.push([0, 0, 0]);
   return { palette: p, quantized };
 }
+/** Hash slots for the at most 3,838 entries of an LZW table. */
+const SLOTS = 8192;
+/** Write one frame's palette indices as GIF image data: LZW codes of 9 to 12 bits, in blocks of 255 bytes. */
+function compress(pixels: Uint8Array, out: Bytes) {
+  const codes = new Bytes(),
+    keys = new Int32Array(SLOTS),
+    values = new Uint16Array(SLOTS);
+  let bits = 0,
+    acc = 0,
+    size = 9,
+    next = 258;
+  const emit = (code: number) => {
+    acc |= code << bits;
+    bits += size;
+    while (bits >= 8) {
+      codes.byte(acc);
+      acc >>>= 8;
+      bits -= 8;
+    }
+  };
+  // The decoder adds an entry one code later than this side: the width grows when it needs the wider code.
+  const widen = () => {
+    if (next >= 1 << size && size < 12) size++;
+  };
+  emit(256);
+  let prefix = pixels[0];
+  for (let i = 1; i < pixels.length; i++) {
+    const key = ((prefix << 8) | pixels[i]) + 1;
+    let slot = Math.imul(key, 0x9e3779b1) >>> 19;
+    while (keys[slot] && keys[slot] !== key) slot = (slot + 1) & (SLOTS - 1);
+    if (keys[slot]) {
+      prefix = values[slot];
+      continue;
+    }
+    emit(prefix);
+    if (next === 4096) {
+      emit(256);
+      keys.fill(0);
+      size = 9;
+      next = 258;
+    } else {
+      widen();
+      keys[slot] = key;
+      values[slot] = next++;
+    }
+    prefix = pixels[i];
+  }
+  emit(prefix);
+  widen();
+  emit(257);
+  if (bits) codes.byte(acc);
+  out.byte(8);
+  const data = codes.finish();
+  for (let i = 0; i < data.length; i += 255) {
+    const block = data.subarray(i, i + 255);
+    out.byte(block.length, ...block);
+  }
+  out.byte(0);
+}
 export interface GifOptions {
-  /**
-   * Fully transparent pixels (alpha 0) become transparent; every frame then replaces the previous one
-   * (disposal to background). Other pixels must be opaque.
-   */
+  /** Fully transparent pixels (alpha 0) become transparent. Other pixels must be opaque. */
   transparent?: boolean;
 }
 export function encodeGif(
@@ -143,7 +210,9 @@ export function encodeGif(
   const delays = typeof delay === 'number' ? Array<number>(rasters.length).fill(delay) : [...delay];
   if (delays.length !== rasters.length || delays.some((d) => !Number.isInteger(d) || d < 1 || d > 65535))
     throw new Error('Invalid GIF frame delay');
-  const { palette, quantized } = paletteFor(rasters, transparent),
+  // Several frames need the last palette slot for the pixels that stay as they are.
+  const reserved = transparent || rasters.length > 1,
+    { palette, quantized } = paletteFor(rasters, transparent, reserved ? 255 : 256),
     out = new Bytes(),
     memo = new Map<number, number>();
   out.text('GIF89a');
@@ -162,7 +231,7 @@ export function encodeGif(
     const [r, g, b] = rgb(quantized ? expanded(key) : c);
     let best = 0,
       dist = Infinity;
-    for (let i = 0; i < (transparent ? TRANSPARENT : 256); i++) {
+    for (let i = 0; i < (reserved ? TRANSPARENT : 256); i++) {
       const p = palette[i],
         d = (r - p[0]) ** 2 + (g - p[1]) ** 2 + (b - p[2]) ** 2;
       if (d < dist) {
@@ -174,67 +243,57 @@ export function encodeGif(
     memo.set(key, best);
     return best;
   }
-  function frame(pixels: Uint32Array, delay: number) {
-    if (pixels.length !== width * height) throw new Error('Invalid raster');
-    // Graphic control: disposal 2 (restore to background) and the transparent index, when transparent.
-    out.byte(0x21, 0xf9, 4, transparent ? 0x09 : 0);
-    out.word(delay);
-    out.byte(transparent ? TRANSPARENT : 0, 0);
-    out.byte(0x2c);
-    out.word(0);
-    out.word(0);
-    out.word(width);
-    out.word(height);
-    out.byte(0, 8);
-    const codes = new Bytes();
-    let bits = 0,
-      acc = 0;
-    const emit = (code: number) => {
-      acc |= code << bits;
-      bits += 9;
-      while (bits >= 8) {
-        codes.byte(acc);
-        acc >>>= 8;
-        bits -= 8;
-      }
-    };
-    // Clear every 200 dictionary entries, keeping all codes 9-bit.
-    let dict = new Map<number, number>(),
-      next = 258,
-      prefix = -1;
-    emit(256);
-    for (const c of pixels) {
-      const k = index(c);
-      if (prefix < 0) {
-        prefix = k;
-        continue;
-      }
-      const key = prefix * 256 + k,
-        hit = dict.get(key);
-      if (hit !== undefined) {
-        prefix = hit;
-        continue;
-      }
-      emit(prefix);
-      dict.set(key, next++);
-      prefix = k;
-      if (next >= 458) {
-        emit(256);
-        dict = new Map();
-        next = 258;
-      }
-    }
-    if (prefix >= 0) emit(prefix);
-    emit(257);
-    if (bits) codes.byte(acc);
-    const data = codes.finish();
-    for (let i = 0; i < data.length; i += 255) {
-      const block = data.subarray(i, i + 255);
-      out.byte(block.length, ...block);
-    }
-    out.byte(0);
+  const area = width * height;
+  function indexed(f: number, previous: Uint8Array): Uint8Array {
+    const pixels = rasters[f],
+      same = f ? rasters[f - 1] : undefined,
+      result = new Uint8Array(area);
+    for (let i = 0; i < area; i++) result[i] = same && same[i] === pixels[i] ? previous[i] : index(pixels[i]);
+    return result;
   }
-  for (let i = 0; i < rasters.length; i++) frame(rasters[i], delays[i]);
+  const first = indexed(0, new Uint8Array(0)),
+    // What is on screen when a frame is drawn; TRANSPARENT where nothing is.
+    screen = new Uint8Array(area).fill(TRANSPARENT);
+  let current = first;
+  for (let f = 0; f < rasters.length; f++) {
+    // A pixel cannot be drawn transparent again. A frame followed by one that needs that (the first
+    // follows the last) clears its rectangle after it was shown, so the rectangle covers those pixels.
+    const following = f + 1 < rasters.length ? indexed(f + 1, current) : first;
+    let left = width,
+      right = -1,
+      top = height,
+      bottom = -1,
+      clears = false;
+    for (let y = 0, i = 0; y < height; y++)
+      for (let x = 0; x < width; x++, i++) {
+        const cleared = transparent && following[i] === TRANSPARENT && current[i] !== TRANSPARENT;
+        if (cleared) clears = true;
+        else if (f && current[i] === screen[i]) continue;
+        if (x < left) left = x;
+        if (x > right) right = x;
+        if (y < top) top = y;
+        bottom = y;
+      }
+    // A frame like the one before it still takes its time: one pixel that changes nothing.
+    if (right < 0) left = right = top = bottom = 0;
+    const w = right - left + 1,
+      h = bottom - top + 1,
+      pixels = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = (top + y) * width + left + x;
+        pixels[y * w + x] = f && current[i] === screen[i] ? TRANSPARENT : current[i];
+        screen[i] = clears ? TRANSPARENT : current[i];
+      }
+    // Graphic control: clear the rectangle afterwards (2) or keep it (1), and the transparent index.
+    out.byte(0x21, 0xf9, 4, ((clears ? 2 : 1) << 2) | (reserved ? 1 : 0));
+    out.word(delays[f]);
+    out.byte(reserved ? TRANSPARENT : 0, 0, 0x2c);
+    for (const n of [left, top, w, h]) out.word(n);
+    out.byte(0);
+    compress(pixels, out);
+    current = following;
+  }
   out.byte(0x3b);
   return out.finish();
 }

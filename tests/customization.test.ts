@@ -239,7 +239,7 @@ test('pixel scenes take a background color or transparency', async () => {
   const at = bytes.findIndex((b, i) => b === 0x21 && bytes[i + 1] === 0xf9 && bytes[i + 2] === 0x04);
   assert.ok(at > 0);
   assert.equal(bytes[at + 3] & 1, 1, 'transparency flag');
-  assert.equal((bytes[at + 3] >> 2) & 7, 2, 'each frame replaces the previous one');
+  assert.equal((bytes[at + 3] >> 2) & 7, 2, 'a frame is cleared where the scene moves on');
   // A half-transparent backdrop has no single meaning in PNG/GIF, so it is refused.
   await assert.rejects(
     registry.render('laundry', {
@@ -249,7 +249,7 @@ test('pixel scenes take a background color or transparency', async () => {
   );
 });
 
-test('GIF encoder writes a transparent index only when asked', () => {
+test('GIF encoder lets the page show through only when asked', () => {
   const frame = Uint32Array.of(0x00000000, 0xff0000ff, 0xff00ff00, 0x00000000);
   const transparent = encodeGif([frame], 2, 2, 10, { transparent: true });
   const gce = (bytes: Uint8Array) => {

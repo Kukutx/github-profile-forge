@@ -1,3 +1,3 @@
-export const VERSION = '0.4.8';
+export const VERSION = '0.4.9';
 /** The manifest contract is independent of the application release. */
 export const MANIFEST_VERSION = 1;

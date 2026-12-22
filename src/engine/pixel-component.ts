@@ -35,7 +35,7 @@ export function pixelComponent(
     create: (c) => create(c.options.seed),
     dimensions: { width: 360, height: 280 },
     initialTime,
-    revision: 4,
+    revision: 5,
   });
 }
 /** Style options every pixel scene accepts. */
