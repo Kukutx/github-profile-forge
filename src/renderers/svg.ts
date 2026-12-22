@@ -93,9 +93,37 @@ export function isRightToLeft(value: string): boolean {
 export function hasRightToLeft(value: string): boolean {
   return rightToLeft.test(value);
 }
+/**
+ * Scripts whose characters are far from the 0.54 em of a Latin one: the advance in em of a character's
+ * first letter, and of each further letter or spacing vowel sign it holds. Fitted to some 120 words of
+ * each script in the fonts of Windows and in Noto, which differ by about 15%.
+ */
+const scriptAdvance: [script: RegExp, first: number, further: number][] = [
+  [/[\p{Script=Devanagari}\p{Script=Gujarati}]/u, 0.61, 0.29],
+  [/[\p{Script=Bengali}\p{Script=Gurmukhi}]/u, 0.68, 0.25],
+  [/[\p{Script=Khmer}\p{Script=Myanmar}]/u, 0.71, 0.33],
+  [/\p{Script=Tamil}/u, 0.95, 0.55],
+  [/\p{Script=Malayalam}/u, 1.07, 0.46],
+  [/\p{Script=Telugu}/u, 0.88, 0.24],
+  [/\p{Script=Kannada}/u, 0.73, 0.62],
+  [/\p{Script=Sinhala}/u, 0.81, 0.62],
+  [/\p{Script=Oriya}/u, 0.77, 0.2],
+  [/\p{Script=Ethiopic}/u, 0.65, 0],
+  [/\p{Script=Tibetan}/u, 0.5, 0],
+];
+/** Estimated advance of one grapheme of those scripts, the same in every font family; undefined in others. */
+export function scriptEm(g: string): number | undefined {
+  if (g.charCodeAt(0) < 0x900) return undefined;
+  if (g === '\u0F0B') return 0.21; // The dot between Tibetan syllables.
+  const letters = g.match(/[\p{L}\p{Mc}]/gu)?.length;
+  const row = letters && scriptAdvance.find(([script]) => script.test(g));
+  return row ? row[1] + (letters - 1) * row[2] : undefined;
+}
 /** Estimated advance of one grapheme in a sans-serif font, in em. */
 export function graphemeEm(g: string): number {
   if (isWide(g)) return 1;
+  const em = scriptEm(g);
+  if (em !== undefined) return em;
   const c = g[0];
   if (c === ' ') return 0.28;
   if (/[il.,:;'|!]/.test(c)) return 0.3;
