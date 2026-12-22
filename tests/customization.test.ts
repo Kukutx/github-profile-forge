@@ -7,6 +7,7 @@ import { normalizeColor, matchLanguage } from '../src/core/options.ts';
 import { parseInvocation } from '../src/core/cli-options.ts';
 import { validateCalendar, DataError } from '../src/core/data.ts';
 import { percentages } from '../src/components/cards.ts';
+import { directions, visualOrder } from '../src/components/typing.ts';
 import { textWidth, fitText, graphemes, isWide, isRightToLeft } from '../src/renderers/svg.ts';
 import { encodeGif } from '../src/renderers/gif.ts';
 import worker from '../src/api/worker.ts';
@@ -400,8 +401,10 @@ test('typing right-to-left text: Hebrew steps from the right, joining scripts ar
   const x = Number(/<text x="(\d+)"/.exec(hebrew)![1]),
     width = Number(/textLength="(\d+)"/.exec(hebrew)![1]),
     right = x + width;
-  const ends = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => Math.round((k / 9) * width));
-  assert.deepEqual(animated(hebrew, 'x'), [right, ...ends.map((end) => right - end - 4), x - 4]);
+  // Eight letters of 0.5 em and a space of 0.65.
+  const typedEm = [0.5, 1, 1.5, 2, 2.65, 3.15, 3.65, 4.15, 4.65];
+  const lefts = typedEm.map((em) => x + Math.round((1 - em / 4.65) * width));
+  assert.deepEqual(animated(hebrew, 'x'), [right, ...lefts.map((left) => left - 4), x - 4]);
   // Arabic letters change shape with their neighbours, so the line is uncovered by a clip that grows
   // leftwards from the right edge, and the cursor glides with it.
   const arabic = await svgOf('typing', `text=${encodeURIComponent('مرحبا بالعالم')}&cursor=true`);
@@ -473,6 +476,108 @@ test('typing collapses runs of spaces as SVG draws them, and scales right-to-lef
       );
     assert.match(await svgOf('typing', `text=Hello&font=${font}`), /lengthAdjust="spacing"/);
   }
+});
+
+test('typing: the cursor follows each letter where a line of mixed directions draws it', async () => {
+  // Which way each character runs, and the order from left to right, as Chrome, Firefox and WebKit draw them.
+  const drawn = (text: string) => {
+    const parts = graphemes(text),
+      level = directions(parts);
+    return [
+      level.join(''),
+      visualOrder(level)
+        .map((i) => parts[i])
+        .join(''),
+    ];
+  };
+  assert.deepEqual(drawn('Hi, you 12'), ['0000000000', 'Hi, you 12']);
+  assert.deepEqual(drawn('שלום'), ['1111', 'םולש']);
+  assert.deepEqual(drawn('Hi שלום you'), ['00011110000', 'Hi םולש you']);
+  // The space between two words of one run belongs to it; punctuation at the end follows the line.
+  assert.deepEqual(drawn('שלום עולם!'), ['1111111110', 'םלוע םולש!']);
+  assert.deepEqual(drawn('(שלום) ok'), ['011110000', '(םולש) ok']);
+  // A number inside right-to-left text keeps its own direction, with its separators and signs.
+  assert.deepEqual(drawn('שלום 12.5% עולם'), ['111112222211111', 'םלוע 12.5% םולש']);
+  assert.deepEqual(drawn('a שלום $5'), ['001111122', 'a $5 םולש']);
+  assert.deepEqual(drawn('a 12 שלום'), ['000001111', 'a 12 םולש']);
+  assert.deepEqual(drawn('של 12:30'), ['11122222', '12:30 לש']);
+  assert.deepEqual(drawn('של 2024-2025'), ['111222222222', '2024-2025 לש']);
+  assert.deepEqual(drawn('של 1€°'), ['111222', '1€° לש']);
+  assert.deepEqual(drawn('a 1-2 של'), ['00000011', 'a 1-2 לש']);
+  // Thaana, as Arabic, keeps separators with a number, but neither signs nor a hyphen.
+  assert.deepEqual(drawn('ދި 1.5'), ['11222', '1.5 ދި']);
+  assert.deepEqual(drawn('ދި 1-5%'), ['112120', '5-1 ދި%']);
+  // Brackets go with right-to-left text before them, unless they hold text that runs left to right.
+  assert.deepEqual(drawn('של (לש)'), ['1111111', ')של( לש']);
+  assert.deepEqual(drawn('של [12]'), ['1111221', ']12[ לש']);
+  assert.deepEqual(drawn('של (a)'), ['110000', 'לש (a)']);
+  assert.deepEqual(drawn('של ((ל) a)'), ['1100010000', 'לש ((ל) a)']);
+  assert.deepEqual(drawn('ש () (ל)'), ['11111111', ')ל( )( ש']);
+  assert.deepEqual(drawn('של (ל'), ['11111', 'ל( לש']);
+  // Flags and letters in squares run left to right; other emoji follow the text around them.
+  assert.deepEqual(drawn('ש 🇮🇱 ל'), ['10001', 'ש 🇮🇱 ל']);
+  assert.deepEqual(drawn('ש 🆕 ל'), ['10001', 'ש 🆕 ל']);
+  assert.deepEqual(drawn('ש 👋 ל'), ['11111', 'ל 👋 ש']);
+  assert.deepEqual(drawn(''), ['', '']);
+
+  // "ab", two Hebrew letters from the right, then "c": the cursor jumps to the far side of the run and back.
+  const svg = await svgOf('typing', `text=${encodeURIComponent('abשלc')}&cursor=true`);
+  const x = Number(/<text x="(\d+)"/.exec(svg)![1]),
+    width = Number(/textLength="(\d+)"/.exec(svg)![1]),
+    at = (em: number) => x + Math.round((em / 2.95) * width);
+  const steps = [at(0.65) + 2, at(1.3) + 2, at(1.8) - 4, at(1.3) - 4, at(2.95) + 2];
+  assert.deepEqual(animated(svg, 'x'), [x, ...steps, steps[4]]);
+  // A line that begins with a right-to-left run: the cursor waits at the right edge of that run.
+  const first = await svgOf('typing', `text=${encodeURIComponent('שלabc')}&cursor=true`);
+  assert.equal(animated(first, 'x')![0], x + Math.round((1 / 2.95) * width));
+});
+
+test('typing fits a line to about its real width in scripts wider or narrower than Latin', async () => {
+  // Widths in em measured in Chrome on Windows, in the monospace and the sans-serif font.
+  const measured: [text: string, mono: number, sans: number][] = [
+    ['বাংলাদেশের খবর', 7.56, 7.29],
+    ['ਸਾਫਟਵੇਅਰ ਇੰਜੀਨੀਅਰ', 8.91, 8.64],
+    ['കേരളത്തിലെ വാർത്ത', 12.67, 12.4],
+    ['កម្ពុជាថ្ងៃនេះ', 5.5, 5.5],
+    ['ဆော့ဖ်ဝဲ အင်ဂျင်နီယာ', 8.97, 8.69],
+    ['भारत के समाचार', 7.12, 6.57],
+    ['ગુજરાતી ભાષા', 5.98, 5.71],
+    ['தமிழ்நாட்டு செய்தி', 10.77, 10.5],
+    ['తెలుగు భాష', 5.71, 5.43],
+    ['ಕನ್ನಡ ಭಾಷೆ', 5.8, 5.52],
+    ['සිංහල භාෂාව', 7, 6.73],
+    ['ଓଡ଼ିଆ ଭାଷା', 4.6, 4.33],
+    ['ሰላም ዓለም', 4.91, 4.64],
+    ['བཀྲ་ཤིས་བདེ་ལེགས།', 4.4, 4.4],
+    ['مرحبا بالعالم', 4.29, 4.01],
+    ['שלום עולם', 4.05, 4.12],
+  ];
+  for (const [text, mono, sans] of measured)
+    for (const [font, em] of [
+      ['monospace', mono],
+      ['sans-serif', sans],
+    ] as const) {
+      const svg = await svgOf('typing', `text=${encodeURIComponent(text)}&font=${font}&size=40&width=1200`);
+      const ratio = Number(/textLength="(\d+)"/.exec(svg)![1]) / 40 / em;
+      // Monospace fonts differ most in Arabic: it is narrow in some and one cell a letter in others.
+      const most = font === 'monospace' && text.startsWith('م') ? 1.5 : 1.35;
+      assert.ok(ratio > 0.8 && ratio < most, `${text}, ${font}: ${ratio.toFixed(2)} of its real width`);
+      // Scaling makes up the rest: with spacing, letters would overlap or stand apart.
+      assert.match(svg, /lengthAdjust="spacingAndGlyphs"/, text);
+    }
+  assert.match(
+    await svgOf('typing', `text=${encodeURIComponent('สวัสดี')}&font=serif`),
+    /lengthAdjust="spacingAndGlyphs"/,
+  );
+  // The other cards measure text by the same estimate.
+  assert.ok(textWidth('കേരളത്തിലെ വാർത്ത', 10) > 95);
+  // Scripts that bear spacing keep the shape of their letters.
+  for (const text of ['Hello', 'Привет', 'Γειά', '你好', 'こんにちは', '안녕', 'Hi 👋 5%'])
+    assert.match(
+      await svgOf('typing', `text=${encodeURIComponent(text)}&font=serif`),
+      /lengthAdjust="spacing"/,
+      text,
+    );
 });
 
 test('typing with repeat=false types once and keeps the last line', async () => {

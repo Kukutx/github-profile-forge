@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.10
+
+### Fixed
+
+- Typing banner: text in Bengali, Malayalam, Khmer, Devanagari, Gujarati, Gurmukhi, Oriya, Tamil, Telugu, Kannada, Sinhala, Burmese or Ethiopic is no longer squeezed until its letters overlap, and Arabic, Hebrew and Tibetan are no longer drawn stretched, up to twice as wide in the default font. Each line was fitted to an estimate made for Latin letters: a third of the real width for Malayalam, almost twice the real width for Arabic. The estimate now knows these scripts, and what is still missing is made up by scaling the letters, not by moving them into each other. In the browsers and fonts of Windows these lines are now mostly within a fifth of their real width; short words and some fonts differ more, and Arabic in the default font can still be half again as wide.
+- Typing banner: in a line that mixes Hebrew with Latin text, numbers, brackets or flags, such as `Hi שלום you`, the cursor stands next to the letter just typed. It followed one direction for the whole line and could stand 250 pixels away. A line with Arabic is still uncovered in one sweep.
+- The other cards use the same estimate, so a title in those Indic and Southeast Asian scripts is made smaller to fit. A long one can still run a little past the edge of the card, most of all in Malayalam.
+
 ## 0.4.9
 
 ### Improved
