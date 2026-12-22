@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.9
+
+### Improved
+
+- Pixel scene GIFs are much smaller and look the same: Balote from 620 to 51 KB and Rooftop Laundry from 830 to 87 KB at the default settings, so a README shows them sooner. A frame now stores only the rectangle that changed, and the compression uses the whole code table of the format. With `bg=transparent` they shrink too, less where figures uncover the page behind them.
+- Encoding the built-in scenes takes a third to two thirds of the time it took.
+
 ## 0.4.8
 
 ### New

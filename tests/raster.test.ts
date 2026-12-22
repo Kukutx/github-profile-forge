@@ -25,12 +25,30 @@ test('PNG RGBA scanlines preserve exact pixel color', async () => {
   }
   assert.deepEqual([...inflateSync(Buffer.concat(idat))], [0, 17, 34, 51, 255, 68, 85, 102, 255]);
 });
-function decodeGif(gif: Uint8Array): { width: number; height: number; frames: Uint8Array[] } {
+/**
+ * Decode a GIF the way a browser shows it: each of `frames` is the whole screen as palette indices, -1
+ * where nothing is drawn, and `left` is what the last one leaves behind. `stored` holds the size of each
+ * frame's own rectangle.
+ */
+function decodeGif(gif: Uint8Array): {
+  width: number;
+  height: number;
+  frames: Int16Array[];
+  left: Int16Array;
+  stored: number[];
+  palette: Uint8Array;
+} {
   const v = new DataView(gif.buffer, gif.byteOffset, gif.byteLength);
   const width = v.getUint16(6, true),
-    height = v.getUint16(8, true);
-  let i = 13 + 3 * (1 << ((gif[10] & 7) + 1));
-  const frames: Uint8Array[] = [];
+    height = v.getUint16(8, true),
+    start = 13 + 3 * (1 << ((gif[10] & 7) + 1)),
+    palette = gif.subarray(13, start);
+  let i = start,
+    control = 0,
+    transparentIndex = 0;
+  const frames: Int16Array[] = [],
+    stored: number[] = [],
+    screen = new Int16Array(width * height).fill(-1);
   function blocks() {
     const a: number[] = [];
     while (gif[i]) {
@@ -40,61 +58,82 @@ function decodeGif(gif: Uint8Array): { width: number; height: number; frames: Ui
     i++;
     return a;
   }
-  while (i < gif.length) {
+  while (true) {
     const tag = gif[i++];
     if (tag === 0x3b) break;
     if (tag === 0x21) {
-      i++;
-      blocks();
+      const label = gif[i++],
+        data = blocks();
+      if (label === 0xf9) {
+        control = data[0];
+        transparentIndex = data[3];
+      }
       continue;
     }
     assert.equal(tag, 0x2c);
-    const w = v.getUint16(i + 4, true),
-      h = v.getUint16(i + 6, true);
-    assert.equal(w, width);
-    assert.equal(h, height);
-    const flags = gif[i + 8];
+    const [left, top, w, h] = [0, 2, 4, 6].map((offset) => v.getUint16(i + offset, true));
+    assert.ok(w > 0 && h > 0 && left + w <= width && top + h <= height, 'Frame outside the screen');
+    assert.equal(gif[i + 8], 0);
     i += 9;
-    if (flags & 128) i += 3 * (1 << ((flags & 7) + 1));
     assert.equal(gif[i++], 8);
     const data = blocks();
     let bits = 0,
       acc = 0,
       offset = 0,
+      size = 9,
+      ended = false,
       prev: number[] | undefined,
-      dict: number[][] = [],
-      next = 258;
+      dict: number[][] = [];
     const out: number[] = [];
     const reset = () => {
-      dict = Array.from({ length: 256 }, (_, k) => [k]);
-      next = 258;
+      dict = Array.from({ length: 258 }, (_, k) => [k]);
+      size = 9;
       prev = undefined;
     };
     reset();
-    while (offset < data.length || bits >= 9) {
-      while (bits < 9 && offset < data.length) {
+    while (!ended) {
+      while (bits < size) {
+        assert.ok(offset < data.length, 'Image data ends without an end code');
         acc |= data[offset++] << bits;
         bits += 8;
       }
-      if (bits < 9) break;
-      const code = acc & 511;
-      acc >>>= 9;
-      bits -= 9;
+      const code = acc & ((1 << size) - 1);
+      acc >>>= size;
+      bits -= size;
       if (code === 256) {
         reset();
         continue;
       }
-      if (code === 257) break;
-      const value = code < next ? dict[code] : code === next && prev ? [...prev, prev[0]] : undefined;
+      if (code === 257) {
+        ended = true;
+        continue;
+      }
+      const value =
+        code < dict.length ? dict[code] : code === dict.length && prev ? [...prev, prev[0]] : undefined;
       assert.ok(value, `Invalid LZW code ${code}`);
-      out.push(...value);
-      if (prev) dict[next++] = [...prev, value[0]];
+      for (const k of value) out.push(k);
+      if (prev && dict.length < 4096) dict.push([...prev, value[0]]);
+      if (dict.length === 1 << size && size < 12) size++;
       prev = value;
     }
-    assert.equal(out.length, width * height);
-    frames.push(Uint8Array.from(out));
+    assert.equal(offset, data.length);
+    assert.equal(out.length, w * h);
+    const place = (k: number) => (top + Math.floor(k / w)) * width + left + (k % w);
+    out.forEach((value, k) => {
+      if (!(control & 1) || value !== transparentIndex) screen[place(k)] = value;
+    });
+    frames.push(screen.slice());
+    stored.push(w * h);
+    if (control >> 2 === 2) for (let k = 0; k < out.length; k++) screen[place(k)] = -1;
   }
-  return { width, height, frames };
+  assert.equal(i, gif.length);
+  return { width, height, frames, left: screen, stored, palette };
+}
+/** The colors a decoded frame shows, in the form `encodeGif` takes. */
+function shown({ frames, palette }: ReturnType<typeof decodeGif>, frame: number): Uint32Array {
+  return Uint32Array.from(frames[frame], (k) =>
+    k < 0 ? 0 : (0xff000000 | palette[k * 3] | (palette[k * 3 + 1] << 8) | (palette[k * 3 + 2] << 16)) >>> 0,
+  );
 }
 test('GIF round trip handles dictionary clear codes and multiple frames', () => {
   const a = Uint32Array.from(
@@ -107,6 +146,130 @@ test('GIF round trip handles dictionary clear codes and multiple frames', () => 
   const decoded = decodeGif(gif);
   assert.equal(decoded.frames.length, 2);
   assert.notDeepEqual(decoded.frames[0], decoded.frames[1]);
+});
+test('GIF frames decode to exactly the pixels they were made from', () => {
+  const colors = Array.from({ length: 254 }, (_, i) => (0xff000000 | (i * 0x010203)) >>> 0);
+  let seed = 7;
+  const random = (n: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor((seed / 2 ** 32) * n);
+  };
+  for (const transparent of [false, true])
+    for (const [width, height, used, changes] of [
+      [1, 1, 1, 1],
+      [1, 9, 3, 2],
+      [7, 5, 2, 0],
+      [16, 16, 254, 40],
+      // Noise fills the table of 4,096 codes several times; one color and few colors give long codes.
+      [160, 120, 254, 19200],
+      [200, 150, 1, 0],
+      [200, 150, 3, 500],
+    ]) {
+      const pick = () => (transparent && !random(4) ? 0 : colors[random(used)]);
+      const frames = [Uint32Array.from({ length: width * height }, pick)];
+      while (frames.length < 6) {
+        const frame = frames[frames.length - 1].slice();
+        for (let k = 0; k < changes; k++) frame[random(frame.length)] = pick();
+        frames.push(frame);
+      }
+      const decoded = decodeGif(encodeGif(frames, width, height, 10, { transparent }));
+      assert.equal(decoded.frames.length, frames.length);
+      frames.forEach((frame, k) => {
+        assert.deepEqual(
+          shown(decoded, k),
+          frame,
+          `${width}x${height}, transparent ${transparent}, frame ${k}`,
+        );
+      });
+    }
+});
+test('LZW codes widen in step with the decoder at every image length', () => {
+  // No two neighbors occur twice (a de Bruijn sequence), so every pixel is one code and one table entry.
+  const sequence: number[] = [];
+  for (let a = 0; a < 128; a++) {
+    sequence.push(a);
+    for (let b = a + 1; b < 128; b++) sequence.push(a, b);
+  }
+  const color = (k: number) => (0xff000000 | (k * 0x010101)) >>> 0;
+  // The codes reach 10, 11 and 12 bits after 255, 767 and 1,791 pixels; the table is full after 3,839.
+  // In the third table no padding follows the end code at 767, which would hide a wrong width.
+  for (const around of [255, 767, 1791, 3839, 2 * 3839 + 767])
+    for (let length = around - 3; length <= around + 3; length++) {
+      const frame = Uint32Array.from(sequence.slice(0, length), color);
+      assert.deepEqual(shown(decodeGif(encodeGif([frame], length, 1)), 0), frame, `${length} pixels`);
+    }
+});
+test('an opaque GIF stays opaque and exact up to its color limit, and close beyond it', () => {
+  const picture = (colors: number) =>
+    Uint32Array.from({ length: 512 }, (_, i) => (0xff000000 | (i % colors) | ((i % colors) << 16)) >>> 0);
+  // A single frame can use all 256 colors; several frames keep one slot for "unchanged".
+  for (const [colors, frames, exact] of [
+    [256, 1, true],
+    [255, 3, true],
+    [256, 3, false],
+    [400, 3, false],
+  ] as const) {
+    const source = Array.from({ length: frames }, (_, f) => {
+      const p = picture(colors);
+      return Uint32Array.from(p, (_, i) => p[(i + f * 7) % p.length]);
+    });
+    const decoded = decodeGif(encodeGif(source, 32, 16));
+    source.forEach((frame, k) => {
+      const seen = shown(decoded, k);
+      if (exact) assert.deepEqual(seen, frame, `${colors} colors, frame ${k}`);
+      seen.forEach((pixel, i) => {
+        assert.equal(pixel >>> 24, 255, `${colors} colors, frame ${k}: a hole at ${i}`);
+        assert.ok(
+          Math.abs((pixel & 255) - (frame[i] & 255)) <= 4,
+          `${colors} colors, frame ${k}, pixel ${i}`,
+        );
+      });
+    });
+  }
+});
+test('a pixel that is not opaque is refused in whichever frame it is', () => {
+  for (const at of [0, 1, 2])
+    for (const transparent of [false, true]) {
+      const frames = [0, 1, 2].map((k) => Uint32Array.of(0xff000000, k === at ? 0x80ffffff : 0xffffffff));
+      assert.throws(() => encodeGif(frames, 2, 1, 10, { transparent }), /must be opaque/, `frame ${at}`);
+    }
+});
+test('the color on screen for the longest stays exact in a GIF of many colors', () => {
+  // 400 colors share 254 slots, so most are averaged with a neighbor; only the most frequent is kept as it is.
+  const crowd = (k: number) =>
+    (0xff000000 | (40 + (k % 20) * 8) | ((40 + Math.floor(k / 20) * 8) << 8)) >>> 0;
+  for (const main of [
+    0xff000000 | 123 | (125 << 8),
+    0xff000000 | 85 | (91 << 8),
+    0xff000000 | 187 | (61 << 8),
+  ]) {
+    const frame = (color: number) =>
+      Uint32Array.from({ length: 430 }, (_, i) => (i < 30 ? color : crowd(i - 30)));
+    // `main` is there for nine frames of twelve; others then fill the same pixels, one frame each.
+    const frames = [
+      ...Array.from({ length: 9 }, () => frame(main >>> 0)),
+      ...[0, 1, 0].map((k) => frame(crowd(k))),
+    ];
+    assert.equal(shown(decodeGif(encodeGif(frames, 430, 1)), 0)[0], main >>> 0);
+  }
+});
+test('a GIF frame stores only what changed, and a still frame next to nothing', () => {
+  const base = new Uint32Array(100 * 80).fill(0xff336699),
+    moved = base.slice();
+  moved[20 * 100 + 30] = moved[24 * 100 + 33] = 0xffffffff;
+  const { stored } = decodeGif(encodeGif([base, base, moved, base], 100, 80));
+  assert.deepEqual(stored, [8000, 1, 20, 20]);
+});
+test('a transparent GIF erases what moved away, also when it starts again', () => {
+  const at = (x: number) => Uint32Array.from({ length: 40 }, (_, i) => (i === x || i === 0 ? 0xff0000ff : 0));
+  const frames = [at(5), at(9), at(9), at(30)],
+    gif = encodeGif(frames, 40, 1, 10, { transparent: true }),
+    decoded = decodeGif(gif);
+  for (const [k, frame] of frames.entries()) assert.deepEqual(shown(decoded, k), frame);
+  // A viewer may draw the first frame of the next round over what the last one leaves behind.
+  frames[0].forEach((pixel, i) => {
+    if (!pixel) assert.equal(decoded.left[i], -1, `pixel ${i}`);
+  });
 });
 test('upstream scene is deterministic, nonblank, isolated, and animated', () => {
   const a = createBalote(1),
@@ -150,7 +313,7 @@ test('Laundry shares the headless renderer, remains deterministic and advances t
   assert.ok(new Set(storm).size > 50);
   assert.deepEqual(initial, b.render());
 });
-test('GIF palette preserves all colors if 256 or fewer across every frame', () => {
+test('GIF palette keeps few colors exactly as they are across every frame', () => {
   const a = Uint32Array.of(0xffffffff, 0xff0000ff),
     b = Uint32Array.of(0xff00ff00, 0xffff0000);
   const encoded = encodeGif([a, b], 2, 1),
@@ -278,6 +441,7 @@ test('the default GIF of every pixel scene loops without a jump', async () => {
       const { body } = await registry.render(id, {
         options: registry.options(id, new URLSearchParams(`format=gif&${query}`)),
       });
+      assert.ok(body.length < 150_000, `${id}: a README image of ${body.length} bytes is too heavy`);
       const { frames } = decodeGif(body as Uint8Array);
       const steps = frames.slice(1).map((f, i) => changedPixels(frames[i], f));
       return { seam: changedPixels(frames.at(-1)!, frames[0]), largest: Math.max(...steps) };
@@ -332,7 +496,7 @@ test('a looping GIF keeps its first frame, length and colors, and a scene with n
     const options = componentOptions(component, new URLSearchParams(`format=gif&${query}`));
     return decodeGif((await component.render({ options } as never)).body as Uint8Array).frames;
   };
-  const lit = (frame: Uint8Array) => [...frame.keys()].filter((i) => frame[i] !== frame[511]);
+  const lit = (frame: Int16Array) => [...frame.keys()].filter((i) => frame[i] !== frame[511]);
   const plain = await render(1.5, 'loop=false'),
     looped = await render(1.5, '');
   assert.equal(looped.length, 32);
