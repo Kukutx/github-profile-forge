@@ -59,7 +59,7 @@ Some examples of what each image adds:
 - `streak?dates=false`, `heatmap?labels=false`
 - `typing?lines=First;Second;Third&pause=2&cursor=true&font=sans-serif&center=true&width=600`
 - `typing?text=Hello&repeat=false` types the text once and keeps it.
-- `balote?format=gif&bg=transparent&seed=7`
+- `balote?format=gif&bg=transparent&seed=7`; GIFs loop without a jump, and `loop=false` gives the plain clip.
 
 Choices from a list match in any case (`theme=Dark` works). `locale` also takes other spellings and regions of a language, such as `zh`, `zh_TW`, `zh-Hant`, `pt` or `en-US`, and the `cn` and `kr` of github-readme-stats. Parameters an image does not know are ignored, so you can add `&v=2` to make GitHub fetch it again.
 

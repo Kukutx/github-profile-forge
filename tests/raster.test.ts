@@ -8,6 +8,9 @@ import { encodePng } from '../src/renderers/png.ts';
 import { encodeGif } from '../src/renderers/gif.ts';
 import { pixelSvg } from '../src/renderers/svg.ts';
 import { registry, optionsFrom } from '../src/index.ts';
+import { definePixelComponent } from '../src/engine/pixel-component.ts';
+import { componentOptions } from '../src/core/options.ts';
+import { dissolve, loopFrames, wayBack } from '../src/renderers/loop.ts';
 test('PNG RGBA scanlines preserve exact pixel color', async () => {
   const p = await encodePng(Uint32Array.of(0xff332211, 0xff665544), 2, 1);
   assert.deepEqual([...p.slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
@@ -218,4 +221,141 @@ test('new theme is consumed by pixel SVG through the common palette', () => {
   const svg = pixelSvg(Uint32Array.of(0xff40342e, 0xffffffff), 2, 1, 'nord', 'nord');
   assert.match(svg, /fill="#2e3440"/);
   assert.match(svg, /<path fill="#ffffff"/);
+});
+
+const changedPixels = (a: ArrayLike<number>, b: ArrayLike<number>) => {
+  let n = 0;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++;
+  return n;
+};
+test('a dissolve moves from one frame to the next in even steps, without new colors', () => {
+  const from = new Uint32Array(16 * 16).fill(1),
+    next = new Uint32Array(16 * 16).fill(2);
+  let before: Uint32Array = from;
+  for (const share of [0, 1 / 64, 0.25, 0.5, 0.75, 1]) {
+    const mixed = dissolve(from, next, 16, share);
+    assert.equal(changedPixels(from, mixed), share * 256, `share ${share}`);
+    // A pixel that has changed over stays changed.
+    assert.ok(mixed.every((c, i) => (c === 1 || c === 2) && c >= before[i]));
+    before = mixed;
+  }
+  // Half of the pixels are a checkerboard, not a block.
+  assert.deepEqual([...dissolve(from, next, 16, 0.5).slice(0, 4)], [2, 1, 2, 1]);
+  assert.ok(from.every((c) => c === 1));
+  assert.throws(() => dissolve(from, new Uint32Array(1), 16, 0.5), /differ in size/);
+});
+test('the way back to the start takes a quarter of the clip, a second at most, and no more than has run', () => {
+  assert.equal(loopFrames(32, 8, 1.5), 8);
+  assert.equal(loopFrames(48, 4, 9), 4);
+  assert.equal(loopFrames(48, 12, 0.5), 6);
+  assert.equal(loopFrames(2, 8, 1.5), 1);
+  assert.equal(loopFrames(32, 8, 0), 0);
+});
+test('the way back changes over in even steps and starts after a cut in the scene itself', () => {
+  const frame = (value: number) => new Uint32Array(64).fill(value);
+  const share = (f: Uint32Array, value: number) => f.filter((c) => c === value).length / 64;
+  // The end shows 1; the frames before the start show 2, like the start.
+  const even = wayBack([1, 1, 1].map(frame), [2, 2, 2].map(frame), frame(2), 8);
+  assert.deepEqual(
+    even.map((f) => share(f, 2)),
+    [0.25, 0.5, 0.75],
+  );
+  // The first two frames before the start belong to another moment, 9, which is never shown: every
+  // pixel changes at that cut, and only half of them between the end and the start.
+  const half = Uint32Array.from({ length: 64 }, (_, i) => (i < 32 ? 1 : 2));
+  const cut = wayBack([half, half, half, half], [9, 9, 2, 2].map(frame), frame(2), 8);
+  assert.ok(cut.every((f) => share(f, 9) === 0));
+  assert.deepEqual(cut.slice(0, 2), [half, half]);
+  assert.ok(share(cut[2], 2) > 0.5 && share(cut[3], 2) > share(cut[2], 2) && share(cut[3], 2) < 1);
+  assert.deepEqual(wayBack([], [], frame(1), 8), []);
+  assert.throws(() => wayBack([frame(1)], [], frame(1), 8), /differ in length/);
+});
+test('the default GIF of every pixel scene loops without a jump', async () => {
+  const scenes = registry.list().filter((c) => c.category === 'pixel');
+  assert.ok(scenes.length >= 2);
+  for (const { id } of scenes) {
+    const clip = async (query: string) => {
+      const { body } = await registry.render(id, {
+        options: registry.options(id, new URLSearchParams(`format=gif&${query}`)),
+      });
+      const { frames } = decodeGif(body as Uint8Array);
+      const steps = frames.slice(1).map((f, i) => changedPixels(frames[i], f));
+      return { seam: changedPixels(frames.at(-1)!, frames[0]), largest: Math.max(...steps) };
+    };
+    const cut = await clip('loop=false'),
+      loop = await clip('');
+    assert.ok(cut.seam > cut.largest, `${id}: the plain clip jumps, so this test can tell`);
+    assert.ok(loop.seam <= loop.largest, `${id}: ${loop.seam} pixels change at the seam`);
+    assert.ok(loop.largest < cut.seam / 1.5, `${id}: the dissolve itself does not jump`);
+  }
+});
+test('a loop survives a transparent dark background and a scene that cuts just before the clip', async () => {
+  const clip = async (query: string) => {
+    const options = registry.options('laundry', new URLSearchParams(`format=gif&${query}`));
+    const { frames } = decodeGif((await registry.render('laundry', { options })).body as Uint8Array);
+    const steps = frames.map((f, i) => changedPixels(f, frames[(i + 1) % frames.length]));
+    return Math.max(...steps);
+  };
+  // At 30 seconds the storm has just given way to the next morning.
+  for (const query of ['theme=dark&bg=transparent&frames=12', 'start=30&frames=24']) {
+    const cut = await clip(`${query}&loop=false`),
+      loop = await clip(query);
+    assert.ok(loop < cut, `${query}: ${loop} pixels change at once, ${cut} without the loop`);
+  }
+});
+test('a looping GIF keeps its first frame, length and colors, and a scene with no time before it still renders', async () => {
+  // One pixel per step of time: the frame says which moment it shows.
+  const scene = (initialTime: number) =>
+    definePixelComponent({
+      id: 'clock',
+      title: 'Clock',
+      description: 'One lit pixel per eighth of a second.',
+      initialTime,
+      create: () => {
+        let time = 0;
+        return {
+          width: 64,
+          height: 8,
+          advance(seconds) {
+            assert.ok(seconds >= 0, 'time never runs backwards');
+            time += seconds;
+          },
+          render: () =>
+            Uint32Array.from({ length: 512 }, (_, i) =>
+              i === Math.round(time * 8) ? 0xff0000ff : 0xff000000,
+            ),
+        };
+      },
+    });
+  const render = async (initialTime: number, query: string) => {
+    const component = scene(initialTime);
+    const options = componentOptions(component, new URLSearchParams(`format=gif&${query}`));
+    return decodeGif((await component.render({ options } as never)).body as Uint8Array).frames;
+  };
+  const lit = (frame: Uint8Array) => [...frame.keys()].filter((i) => frame[i] !== frame[511]);
+  const plain = await render(1.5, 'loop=false'),
+    looped = await render(1.5, '');
+  assert.equal(looped.length, 32);
+  assert.deepEqual(
+    plain.map(lit),
+    Array.from({ length: 32 }, (_, i) => [12 + i]),
+  );
+  // Up to the last quarter both clips are the same; the end only shows its own moment or one before the start.
+  assert.deepEqual(looped.slice(0, 24).map(lit), plain.slice(0, 24).map(lit));
+  looped.slice(24).forEach((frame, k) => {
+    for (const i of lit(frame)) assert.ok(i === 36 + k || i === 4 + k, `frame ${24 + k} lights ${i}`);
+  });
+  // The lead-in keeps the pace of the clip: at 4 fps each frame is two eighths of a second on.
+  const slow = await render(1.5, 'fps=4&frames=32');
+  slow.slice(28).forEach((frame, k) => {
+    for (const i of lit(frame)) assert.ok(i === 68 + 2 * k || i === 4 + 2 * k, `frame ${28 + k} lights ${i}`);
+  });
+  assert.deepEqual((await render(0, '')).map(lit), (await render(0, 'loop=false')).map(lit));
+  // A start time that is not a whole number of frames in floating point still renders.
+  assert.equal((await render(5 * (1 / 6), 'fps=6')).length, 32);
+  // Stills show the start time itself.
+  const component = scene(1.5),
+    options = componentOptions(component, new URLSearchParams('format=png')),
+    still = Uint32Array.from({ length: 512 }, (_, i) => (i === 12 ? 0xff0000ff : 0xff000000));
+  assert.deepEqual((await component.render({ options } as never)).body, await encodePng(still, 64, 8));
 });

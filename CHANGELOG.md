@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.8
+
+### New
+
+- The Balote and Rooftop Laundry GIFs, and any other pixel scene's, loop without a jump. The clip used to cut from its last frame to its first: players, balls and washing jumped, and the cut changed 3 (laundry) to 7 (balote) times as many pixels as an ordinary step between two frames. The end of the clip now dissolves, pixel by pixel, into the moments before its first frame. The first frame shows the same moment as before, and the files are less than 1% larger at the default settings. `loop=false` gives the plain clip.
+
+### Development
+
+- `loop` is now a parameter of every pixel scene, so a scene of your own can no longer declare a parameter with that name, and has room for 18 parameters of its own instead of 19.
+- A test decodes the default GIF of every pixel scene and fails when the step from the last frame to the first is larger than the steps inside the clip.
+
 ## 0.4.7
 
 ### New

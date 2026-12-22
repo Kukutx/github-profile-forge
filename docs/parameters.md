@@ -32,6 +32,7 @@ Formats: png, gif, svg. No profile data.
 | `frames` | GIF frames (gif only) | integer 2–48 | `32` |
 | `fps` | Frames per second (gif only) | integer 4–12 | `8` |
 | `start` | Start time (seconds) | integer 0–48 | `0` |
+| `loop` | Seamless loop (gif only) | `true` or `false` | `true` |
 | `bg` | Background color (or transparent) | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
 
 ## laundry
@@ -46,6 +47,7 @@ Formats: png, gif, svg. No profile data.
 | `frames` | GIF frames (gif only) | integer 2–48 | `32` |
 | `fps` | Frames per second (gif only) | integer 4–12 | `8` |
 | `start` | Start time (seconds) | integer 0–48 | `0` |
+| `loop` | Seamless loop (gif only) | `true` or `false` | `true` |
 | `bg` | Background color (or transparent) | hex color (`0969da`, `#09d`, `0969da80`) or `transparent`; empty keeps the theme color | (empty) |
 
 ## stats
