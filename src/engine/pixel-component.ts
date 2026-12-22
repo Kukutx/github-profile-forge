@@ -6,6 +6,7 @@ import { encodePng } from '../renderers/png.ts';
 import { encodeGif } from '../renderers/gif.ts';
 import { resolvePalette, packedColor } from '../themes/index.ts';
 import { compositeOpaque } from '../renderers/pixels.ts';
+import { loopFrames, wayBack } from '../renderers/loop.ts';
 export interface PixelComponentDefinition {
   id: string;
   title: string;
@@ -34,7 +35,7 @@ export function pixelComponent(
     create: (c) => create(c.options.seed),
     dimensions: { width: 360, height: 280 },
     initialTime,
-    revision: 3,
+    revision: 4,
   });
 }
 /** Style options every pixel scene accepts. */
@@ -84,8 +85,15 @@ export function definePixelComponent(def: PixelComponentDefinition): Component {
       if (def.dimensions && (def.dimensions.width !== width || def.dimensions.height !== height))
         throw new Error('Scene dimensions do not match metadata');
       const start = Number(options.params?.start ?? 0),
-        fps = Number(options.params?.fps ?? 8);
-      scene.advance((def.initialTime ?? 1.5) + start);
+        fps = Number(options.params?.fps ?? 8),
+        begin = (def.initialTime ?? 1.5) + start;
+      // A looping GIF ends by dissolving into the moments just before its first frame, so the scene is
+      // sampled from there. Its first frame, like a PNG or SVG, shows the scene at `begin`.
+      const back =
+        options.format === 'gif' && options.params?.loop !== false
+          ? loopFrames(options.frames, fps, begin)
+          : 0;
+      scene.advance(Math.max(0, begin - back / fps));
       let color = resolvePalette(options.theme, options.params).pixelBackground;
       let transparent = false;
       if (color.length === 9) {
@@ -123,10 +131,20 @@ export function definePixelComponent(def: PixelComponentDefinition): Component {
           (_, i) => Math.round(((i + 1) * 100) / fps) - Math.round((i * 100) / fps),
         );
         function* frames() {
-          for (let i = 0; i < options.frames; i++) {
-            yield raster();
-            if (i + 1 < options.frames) scene.advance(1 / fps);
+          const before: Uint32Array[] = [],
+            tail: Uint32Array[] = [];
+          for (let i = 0; i < back; i++) {
+            before.push(raster());
+            scene.advance(1 / fps);
           }
+          const first = raster();
+          for (let i = 0; i < options.frames; i++) {
+            if (i) scene.advance(1 / fps);
+            const frame = i ? raster() : first;
+            if (i < options.frames - back) yield frame;
+            else tail.push(frame);
+          }
+          yield* wayBack(tail, before, first, width);
         }
         return {
           contentType: 'image/gif',

@@ -8,6 +8,7 @@ export const sceneParameters = {
   frames: { type: 'integer', label: 'GIF frames', default: 32, min: 2, max: 48, formats: ['gif'] },
   fps: { type: 'integer', label: 'Frames per second', default: 8, min: 4, max: 12, formats: ['gif'] },
   start: { type: 'integer', label: 'Start time (seconds)', default: 0, min: 0, max: 48 },
+  loop: { type: 'boolean', label: 'Seamless loop', default: true, formats: ['gif'] },
 } as const satisfies Record<string, ParameterSpec>;
 export function isUsername(value: unknown): value is string {
   return (
