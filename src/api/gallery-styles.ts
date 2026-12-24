@@ -80,6 +80,7 @@ input:user-invalid{border-color:var(--danger);box-shadow:inset 0 0 0 1px var(--d
 @media(min-width:1160px){.jump{display:flex}}
 @media(max-width:719px){.toolbar button,.cta,.facts{display:none}.toolbar form{gap:8px}}
 @media(max-width:899px){.long{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.short{display:inline-flex}.group label{padding-left:10px}.group.name{flex:1.35 1 0;max-width:none}.group.theme{flex:1 1 0}.group.locale{flex:1.1 1 0}.group input{padding:0 6px 0 4px}.group.theme select,.group.locale select{width:100%;padding:0 20px 0 6px;background-position:calc(100% - 12px) 50%,calc(100% - 7px) 50%}}
+@media(max-width:479px){.links{gap:0;margin-right:-6px}.links a{gap:4px;padding-inline:6px}}
 @media(max-width:379px){.links a:first-child{display:none}.group.theme .short,.group.locale .short{display:none}.group label{padding-left:8px}}
 
 main{padding-bottom:8px}
