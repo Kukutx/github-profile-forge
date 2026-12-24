@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.4.11
+
+### Improved
+
+- The gallery is easier to use. It opens with what ProfileForge does and three steps to use it, and groups the images into pixel scenes, GitHub data cards and decorations. The username, theme and language stay at the top of the screen while you scroll. On a wide screen the options stand beside the image, and the image, its snippet and the **Copy** button stay in view while you change them; on a phone the options start folded, so the next image is a short scroll away.
+- The copy button says what it copies, **Copy Markdown** or **Copy HTML**, and turns into **Copied**. Without access to the clipboard, the snippet is selected so that Ctrl+C or Cmd+C copies it.
+- Each preview stands on the background of its theme, as it will in a README on that color.
+- A value the gallery cannot use, such as 99 seconds per line, is named next to the **Apply** button with the reason. Before, the field only turned red, and the image and the snippet stayed as they were.
+- A new username is applied when you leave its field, without pressing **Update all**.
+- A color that is not set shows as an empty swatch instead of black, and the swatch follows a color you type.
+- Options that a deployment cannot change, such as the seed of a pre-built pixel scene, are folded under one line that says so. A deployment without a GitHub token shows its data cards last, with the reason above them.
+- The Markdown and HTML tabs work with the arrow keys, and a link at the top skips to the images.
+
+### Changed
+
+- The gallery starts on the `dark` theme for visitors whose system is dark, and on PNG instead of GIF scenes for visitors who asked for reduced motion; the snippets it writes follow. Once you change the username, theme or language, the address of the gallery always names the theme, so a shared address shows everyone the same.
+- An image with a single format no longer shows a **Format** menu with one entry.
+
+### Fixed
+
+- **Update all** tries a preview again that did not load. It showed a broken image, since the address was the same.
+
+### Development
+
+- `tests/gallery.test.ts` checks the page: one labelled control per parameter, the reasons for what a deployment cannot show, escaping, the content security policy, and the contrast of its colors (WCAG AA) in light, dark and every theme. `npm run test:browser` also checks live updates, colors, copying, theme and motion preferences, load failures, and phone screens from 320 pixels.
+
 ## 0.4.10
 
 ### Fixed
