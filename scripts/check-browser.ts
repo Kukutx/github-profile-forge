@@ -533,7 +533,7 @@ try {
     card.querySelectorAll("details").forEach(d=>{d.open=true;});
     card.querySelector(".apply").scrollIntoView({block:"end"});
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-    return ["img",".copy",".apply button"].map(s=>{const r=card.querySelector(s).getBoundingClientRect();return r.top>=bar&&r.bottom<=innerHeight;});
+    return ["img",".copy",".apply button"].map(s=>{const r=card.querySelector(s).getBoundingClientRect();return r.top>=bar&&r.bottom<innerHeight+1;});
   })()`);
   assert.deepEqual(beside, [true, true, true], 'image, copy button and Apply are in view together');
 

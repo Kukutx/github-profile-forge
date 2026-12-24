@@ -46,6 +46,16 @@ function card(html: string, id: string): string {
   return match[0];
 }
 const articleOf = (html: string, id: string) => attributes(/<article[^>]*>/.exec(card(html, id))![0]);
+/** The page's only script, and the markup around it. */
+function scriptOf(html: string): { script: string; markup: string } {
+  const start = html.indexOf('<script>'),
+    end = html.indexOf('</script>');
+  assert.ok(start > 0 && end > start, 'inline script');
+  return {
+    script: html.slice(start + '<script>'.length, end),
+    markup: html.slice(0, start) + html.slice(end),
+  };
+}
 const sectionIds = (html: string) =>
   Array.from(html.matchAll(/<section class="category" id="cat-([^"]+)"/g), (m) => m[1]);
 function section(html: string, category: string): string {
@@ -68,7 +78,7 @@ test('gallery keeps its Content-Security-Policy and loads nothing from outside i
     // Nothing the policy would block: no external or data: resource, no inline handler, no image source in markup.
     const refused =
       /<(?:link|iframe|object|embed|base|meta[^>]+http-equiv)\b|@import|url\(|data:|javascript:|<[^>]+\s(?:on[a-z]+|src|srcset|action|formaction|poster)=/i;
-    assert.equal(refused.exec(html.replace(/<script>.*<\/script>/s, ''))?.[0], undefined);
+    assert.equal(refused.exec(scriptOf(html).markup)?.[0], undefined);
     const links = elements(html, '[a-z0-9]+')
       .map((a) => a.get('href'))
       .filter((href) => href !== undefined);
@@ -81,16 +91,14 @@ test('gallery keeps its Content-Security-Policy and loads nothing from outside i
           href.startsWith(`${repository}/`),
         href,
       );
-    assert.ok(links.includes(repository));
+    assert.ok(links.some((href) => href === repository));
     assert.ok(html.includes('<a href="https://pixelplays.games/">Pixel Plays</a> (MIT)'));
     assert.ok(html.includes('<a href="/api/manifest">'));
   }
 });
 
 test('the page script does not depend on the deployment and writes generated text as text only', () => {
-  const scripts = new Set(
-    deployments.map((deployment) => /<script>(.*)<\/script>/s.exec(gallery(registry, deployment))?.[1]),
-  );
+  const scripts = new Set(deployments.map((deployment) => scriptOf(gallery(registry, deployment)).script));
   assert.equal(scripts.size, 1);
   const [script] = scripts;
   assert.ok(script);

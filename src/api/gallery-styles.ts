@@ -23,7 +23,7 @@ a{color:inherit;text-underline-offset:3px}
 .skip{position:absolute;left:var(--gutter);top:-64px;z-index:20;padding:10px 14px;border-radius:8px;background:var(--solid);color:var(--on-solid);font-weight:600}
 .skip:focus{top:8px}
 
-.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:14px}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding-block:14px}
 .brand{display:inline-flex;align-items:center;gap:10px;font-size:17px;font-weight:700;letter-spacing:-.01em;text-decoration:none}
 .brand svg{width:20px;height:20px;color:var(--accent)}
 .links{display:flex;align-items:center;gap:2px;font-size:14px;font-weight:500}
@@ -70,15 +70,16 @@ input:user-invalid{border-color:var(--danger);box-shadow:inset 0 0 0 1px var(--d
 .group:focus-within{outline:2px solid var(--accent);outline-offset:1px}
 .group label{display:flex;align-items:center;padding-left:12px;font-size:13px;white-space:nowrap}
 .group input,.group select{border:0;outline:0;background-color:transparent}
-.group.name{flex:1 1 0;max-width:280px}
+.group.name{flex:1 0 230px;max-width:280px}
 .group.theme select{width:112px}
 .group.locale select{width:122px}
 .short{display:none}
 .jump{display:none;min-width:0;margin:-4px -4px -4px auto;padding:4px;gap:2px;overflow-x:auto;scrollbar-width:none;font-size:13.5px;font-weight:500}
 .advice{color:var(--danger);font-size:13.5px;line-height:1.4}
 .advice:not(:empty){padding-bottom:10px}
-@media(min-width:1080px){.jump{display:flex}}
-@media(max-width:719px){.toolbar button,.cta,.facts{display:none}.toolbar form{gap:8px}.long{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.short{display:inline-flex}.group label{padding-left:10px}.group.name{flex:1.35 1 0;max-width:none}.group.theme{flex:1 1 0}.group.locale{flex:1.1 1 0}.group input{padding:0 6px 0 4px}.group.theme select,.group.locale select{width:100%;padding:0 20px 0 6px;background-position:calc(100% - 12px) 50%,calc(100% - 7px) 50%}}
+@media(min-width:1160px){.jump{display:flex}}
+@media(max-width:719px){.toolbar button,.cta,.facts{display:none}.toolbar form{gap:8px}}
+@media(max-width:899px){.long{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.short{display:inline-flex}.group label{padding-left:10px}.group.name{flex:1.35 1 0;max-width:none}.group.theme{flex:1 1 0}.group.locale{flex:1.1 1 0}.group input{padding:0 6px 0 4px}.group.theme select,.group.locale select{width:100%;padding:0 20px 0 6px;background-position:calc(100% - 12px) 50%,calc(100% - 7px) 50%}}
 @media(max-width:379px){.links a:first-child{display:none}.group.theme .short,.group.locale .short{display:none}.group label{padding-left:8px}}
 
 main{padding-bottom:8px}
