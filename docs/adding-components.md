@@ -35,6 +35,8 @@ export const example: Component = {
 
 `k.text` and `k.fitted` escape their text; `k.fitted` shrinks, then shortens with an ellipsis, so long logins and titles stay inside the card. `k.m` holds the card wording in the request's language (`src/i18n/index.ts`), and `k.number` and `k.date` format for it. A data card reads its data with `calendarFor` and `requestedYear` from `src/core/calendar.ts`, offers `yearParameter`, and labels the period with `periodLabel`.
 
+`category` is the section of the gallery the image appears in; a new one gets its heading from the name (`future-feature` becomes "Future feature").
+
 ## 2. Register it once
 
 Import it into `src/index.ts` and add `.register(example)`. Do not edit the API handler, Worker routing, gallery, CLI or build script: they read the declaration. Then regenerate the parameter reference and add the component to the table in `README.md` (a test checks both):
