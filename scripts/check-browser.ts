@@ -6,9 +6,12 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import type { AddressInfo } from 'node:net';
-import { createNodeServer } from '../src/api/node.ts';
-import { registry } from '../src/index.ts';
+import { createServer } from 'node:http';
+import { createNodeServer, nodeHandler } from '../src/api/node.ts';
+import { Registry, registry, themes } from '../src/index.ts';
 import { planAssets } from '../src/core/assets.ts';
+import { svg, escapeXml } from '../src/renderers/svg.ts';
+import type { Component, DataProvider } from '../src/core/types.ts';
 const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /**
  * CHROME_BIN when set. On Windows and macOS, where Chrome is rarely on the PATH, its usual install
@@ -35,22 +38,55 @@ function chromePath(): string {
 }
 const dir = await mkdtemp(join(tmpdir(), 'pf-chrome-'));
 const variants = new Map(planAssets(registry).map((v) => [v.path, v.options.format]));
-const server = createNodeServer({
-  assets: {
-    async fetch(req) {
-      const path = new URL(req.url).pathname,
-        format = variants.get(path);
-      if (!format) return new Response('Missing asset', { status: 404 });
-      const body = await readFile(join('public', 'generated', basename(path)));
-      return new Response(body, {
-        headers: { 'content-type': format === 'svg' ? 'image/svg+xml' : `image/${format}` },
-      });
-    },
+const assets = {
+  async fetch(req: Request) {
+    const path = new URL(req.url).pathname,
+      format = variants.get(path);
+    if (!format) return new Response('Missing asset', { status: 404 });
+    const body = await readFile(join('public', 'generated', basename(path)));
+    return new Response(body, {
+      headers: { 'content-type': format === 'svg' ? 'image/svg+xml' : `image/${format}` },
+    });
   },
-});
+};
+const server = createNodeServer({ assets });
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+// A second deployment, set up as the public one: GitHub data present (in memory) and a first username.
+// It has one more image, and a switch that drops image requests.
+const days = [
+  { date: '2026-01-01', count: 1, level: 4 as const },
+  { date: '2026-01-20', count: 2, level: 1 as const },
+];
+const provider: DataProvider = {
+  profile: async (login) => ({ login, total: 3, days, followers: 1, repositories: 2, stars: 3 }),
+};
+const fixture: Component = {
+  id: 'gallery-fixture',
+  title: 'Fixture [beta] <b>',
+  category: 'decoration',
+  formats: ['svg'],
+  requiresProfile: false,
+  parameters: { word: { type: 'string', label: 'Word', default: 'abc', maxLength: 12, pattern: 'b' } },
+  render: ({ options }) => ({
+    contentType: 'image/svg+xml',
+    body: svg(160, 40, 'Fixture', `<text x="8" y="25">${escapeXml(String(options.params?.word))}</text>`),
+  }),
+};
+const extended = registry
+  .list()
+  .reduce((r, c) => r.register(c), new Registry())
+  .register(fixture);
+const withData = nodeHandler({ registry: extended, provider, assets, defaultUsername: 'Kukutx' });
+let offline = false;
+const dataServer = createServer((req, res) => {
+  if (offline && req.url?.startsWith('/api/')) req.socket.destroy();
+  else void withData(req, res);
+});
+dataServer.listen(0, '127.0.0.1');
+await once(dataServer, 'listening');
+const dataOrigin = `http://127.0.0.1:${(dataServer.address() as AddressInfo).port}`;
 const chrome = spawn(
   chromePath(),
   [
@@ -129,6 +165,29 @@ try {
     if (out.exceptionDetails) throw Error(JSON.stringify(out.exceptionDetails));
     return out.result.value;
   }
+  // Anything the page's Content-Security-Policy refuses, and any error its script leaves uncaught, fails the run.
+  const problems: string[] = [];
+  ws.addEventListener('message', (event) => {
+    const msg = JSON.parse(String(event.data)) as {
+      method?: string;
+      params?: {
+        entry?: { source: string; text: string };
+        exceptionDetails?: { text: string; exception?: { description?: string } };
+      };
+    };
+    const entry = msg.params?.entry,
+      thrown = msg.params?.exceptionDetails;
+    if (
+      msg.method === 'Log.entryAdded' &&
+      entry &&
+      (entry.source === 'security' || /Content Security Policy/i.test(entry.text))
+    )
+      problems.push(entry.text);
+    if (msg.method === 'Runtime.exceptionThrown' && thrown)
+      problems.push(thrown.exception?.description ?? thrown.text);
+  });
+  await command('Runtime.enable');
+  await command('Log.enable');
   await command('Page.enable');
   await command('Page.navigate', { url: origin });
   let ready = false;
@@ -250,6 +309,297 @@ try {
     if (!spelled) await delay(100);
   }
   assert.equal(spelled, '?locale=zh-CN&theme=dark zh-CN dark');
+  // What the page does with the generated markup, which only a browser can show.
+  const media = (scheme: string, motion: string) =>
+    command('Emulation.setEmulatedMedia', {
+      features: [
+        { name: 'prefers-color-scheme', value: scheme },
+        { name: 'prefers-reduced-motion', value: motion },
+      ],
+    });
+  const screen = (width: number, height: number, mobile = false) =>
+    command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+  async function until(expression: string, message: string) {
+    for (let i = 0; i < 100; i++) {
+      if (await evaluate<boolean>(expression).catch(() => false)) return;
+      await delay(100);
+    }
+    assert.fail(message);
+  }
+  /** Loads a page afresh and waits until its script has filled in the cards; previews below the fold load too. */
+  async function open(url: string) {
+    await evaluate('window.stale=true');
+    await command('Page.navigate', { url });
+    await until(
+      '!window.stale&&document.readyState==="complete"&&!!document.querySelector("article[data-component] code")?.textContent',
+      `Gallery did not initialize: ${url}`,
+    );
+    await evaluate('document.querySelectorAll("article img").forEach(img=>{img.loading="eager";})');
+  }
+  const rgb = (hex: string) =>
+    `rgb(${[1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+  await command('Page.addScriptToEvaluateOnNewDocument', {
+    source: `window.pf={
+    theme:()=>document.getElementById("theme"),username:()=>document.getElementById("username"),
+    card:id=>document.querySelector('article[data-component="'+id+'"]'),
+    field:(id,name)=>pf.card(id).querySelector('[data-param="'+name+'"]'),
+    image:id=>pf.card(id).querySelector("img"),
+    snippet:id=>pf.card(id).querySelector("code").textContent,
+    query:id=>[...new URL(pf.card(id).querySelector(".open").href).searchParams].map(pair=>pair.join("=")).join("&"),
+    commit(element,value){if(element.type==="checkbox")element.checked=value;else element.value=value;element.dispatchEvent(new Event("input",{bubbles:true}));element.dispatchEvent(new Event("change",{bubbles:true}));},
+    live:()=>[...document.querySelectorAll("article[data-component]:not([data-unavailable])")],
+    shown(card){const img=card.querySelector("img");return !img.hidden&&card.querySelector(".error").hidden&&!card.classList.contains("loading")&&img.complete&&img.naturalWidth>0;},
+    failed(card){const error=card.querySelector(".error");return card.querySelector("img").hidden&&!error.hidden&&getComputedStyle(error).display!=="none"&&!card.classList.contains("loading");},
+  };`,
+  });
+
+  // First visit: the light theme and animated previews, the page head mirrors the first live card, and
+  // every card is live where GitHub data is.
+  await screen(1280, 800);
+  await media('light', 'no-preference');
+  await open(dataOrigin);
+  await until('pf.live().every(pf.shown)', 'Previews did not finish loading');
+  const first = await evaluate<object>(`(()=>{
+    const showcase=document.querySelector("[data-showcase]"),fixture=pf.card("gallery-fixture");
+    return {cards:pf.live().length,theme:pf.theme().value,address:location.search,format:pf.field("balote","format").value,
+      stats:pf.snippet("stats"),typing:pf.snippet("typing"),opens:pf.card("typing").querySelector(".open").href,
+      showcase:showcase.dataset.showcase,mirrored:showcase.querySelector("img").src===pf.image("balote").src&&showcase.querySelector("code").textContent===pf.snippet("balote"),
+      handle:document.querySelector("[data-handle]").textContent,
+      fixture:pf.snippet("gallery-fixture"),markup:fixture.querySelector("code").childElementCount+fixture.querySelector("h3").childElementCount,
+      options:document.querySelectorAll("details.options:not([open])").length,style:document.querySelectorAll("details.style[open]").length};
+  })()`);
+  assert.deepEqual(first, {
+    cards: extended.list().length,
+    theme: 'light',
+    address: '',
+    format: 'gif',
+    stats: `![GitHub statistics](${dataOrigin}/api/stats?username=Kukutx)`,
+    typing: `![Typing banner](${dataOrigin}/api/typing)`,
+    opens: `${dataOrigin}/api/typing`,
+    showcase: 'balote',
+    mirrored: true,
+    handle: 'Kukutx',
+    fixture: `![Fixture beta <b>](${dataOrigin}/api/gallery-fixture)`,
+    markup: 0,
+    options: 0,
+    style: 0,
+  });
+
+  // A committed change updates that card at once; an invalid value changes nothing and says which field it is.
+  const live = await evaluate<object>(`(()=>{
+    const balote=pf.image("balote").src,problem=()=>pf.card("typing").querySelector(".problem").textContent;
+    pf.commit(pf.field("typing","text"),"Live [update]");
+    const typed=pf.query("typing"),same=pf.snippet("typing").includes(pf.image("typing").src);
+    pf.commit(pf.field("typing","duration"),"99");
+    const refused=pf.query("typing"),said=problem();
+    pf.card("typing").querySelector("form").requestSubmit();
+    const submitted=pf.query("typing");
+    pf.commit(pf.field("typing","duration"),"6");
+    return {typed,same,refused,said:said.startsWith("Not updated. Seconds per line: "),submitted,accepted:pf.query("typing"),quiet:problem(),others:pf.image("balote").src===balote};
+  })()`);
+  assert.deepEqual(live, {
+    typed: 'text=Live [update]',
+    same: true,
+    refused: 'text=Live [update]',
+    said: true,
+    submitted: 'text=Live [update]',
+    accepted: 'text=Live [update]&duration=6',
+    quiet: '',
+    others: true,
+  });
+  // A declared pattern is checked as the server checks it: anywhere in the value, unless it says otherwise.
+  const words = await evaluate<string[]>(`["xbx","xyz","","abc"].map(word=>{
+    pf.commit(pf.field("gallery-fixture","word"),word);return pf.query("gallery-fixture");})`);
+  assert.deepEqual(words, ['word=xbx', 'word=xbx', 'word=xbx', '']);
+  // An invalid field in a folded group is unfolded when the visitor asks for the change.
+  const unfolded = await evaluate<boolean[]>(`(()=>{
+    const style=pf.card("typing").querySelector("details.style"),width=pf.field("typing","width"),before=style.open;
+    width.value="5";pf.card("typing").querySelector("form").requestSubmit();
+    const after=style.open;pf.commit(width,"480");style.open=false;return [before,after];})()`);
+  assert.deepEqual(unfolded, [false, true]);
+
+  // Style options: the swatch and the text field of a color follow each other, and unset colors look unset.
+  const colors = await evaluate<object>(`(()=>{
+    const text=pf.field("stats","bg"),picker=text.previousElementSibling,seen=()=>getComputedStyle(picker).opacity;
+    const unset=seen();pf.commit(text,"#09D");const typed=[picker.value,pf.query("stats"),seen()];
+    picker.value="#ff8800";picker.dispatchEvent(new Event("input",{bubbles:true}));picker.dispatchEvent(new Event("change",{bubbles:true}));
+    const picked=[text.value,pf.query("stats")];pf.commit(text,"");
+    return {unset,typed,picked,cleared:pf.query("stats")};
+  })()`);
+  assert.deepEqual(colors, {
+    unset: '0',
+    typed: ['#0099dd', 'username=Kukutx&bg=09d', '1'],
+    picked: ['ff8800', 'username=Kukutx&bg=ff8800'],
+    cleared: 'username=Kukutx',
+  });
+  // Rows are a set: unchecking one names the others.
+  const rows = await evaluate<string>(`(()=>{
+    pf.commit(pf.field("stats","show").querySelector('[value="stars"]'),false);return pf.query("stats");})()`);
+  assert.equal(rows, 'username=Kukutx&show=contributions,repositories,followers');
+
+  // The image theme reaches every card, the page head and the stage behind each preview, and the address.
+  await evaluate('pf.commit(pf.theme(),"nord")');
+  await until(
+    `getComputedStyle(pf.card("balote").querySelector(".stage")).backgroundColor==="${rgb(themes.nord.bg)}"`,
+    'Stage did not take the image theme background',
+  );
+  assert.deepEqual(
+    await evaluate<object>(`({cards:pf.live().every(card=>new URL(card.querySelector("img").src).searchParams.get("theme")==="nord"),
+      head:document.querySelector("[data-showcase] img").src===pf.image("balote").src,address:location.search})`),
+    { cards: true, head: true, address: '?username=Kukutx&theme=nord' },
+  );
+
+  // The username is mirrored while typing, applied when committed, and ignored while invalid; without one,
+  // data cards ask for it and the others stay.
+  const named = await evaluate<object>(`(()=>{
+    const name=pf.username(),handle=()=>document.querySelector("[data-handle]").textContent,advice=()=>document.querySelector(".advice").textContent,banner=pf.query("typing");
+    name.value="octo-cat";name.dispatchEvent(new Event("input",{bubbles:true}));
+    const typing=handle(),untouched=pf.query("stats").startsWith("username=Kukutx&");
+    name.dispatchEvent(new Event("change",{bubbles:true}));
+    const committed=pf.query("stats").startsWith("username=octo-cat&")&&pf.query("typing")===banner,address=location.search;
+    pf.commit(name,"bad--name");
+    const invalid=[handle(),pf.query("stats").startsWith("username=octo-cat&"),advice().startsWith("Enter a GitHub username"),location.search===address];
+    pf.commit(name,"");
+    const stats=pf.card("stats");
+    return {typing,untouched,committed,address,invalid,empty:[advice(),stats.querySelector(".error").textContent,stats.querySelector("img").hidden,pf.image("typing").hidden]};
+  })()`);
+  assert.deepEqual(named, {
+    typing: 'octo-cat',
+    untouched: true,
+    committed: true,
+    address: '?username=octo-cat&theme=nord',
+    invalid: ['you', true, true, true],
+    empty: ['', 'Enter a GitHub username above to preview this card.', true, false],
+  });
+  await evaluate('pf.commit(pf.username(),"octocat")');
+  await until('pf.live().every(pf.shown)', 'Data cards did not render for another username');
+
+  // Markdown or HTML, by mouse or with the arrow keys; the button says which one it copies.
+  const notation = `(()=>{const card=pf.card("typing"),tabs=[...card.querySelectorAll("[role=tab]")];
+    return {selected:tabs.map(t=>t.getAttribute("aria-selected")+t.tabIndex).join(),focused:document.activeElement.textContent,label:card.querySelector(".copy .kind").textContent,
+      code:pf.snippet("typing").slice(0,4),panel:card.querySelector("[role=tabpanel]").getAttribute("aria-labelledby")};})()`;
+  await evaluate('pf.card("typing").querySelector("[role=tab]").focus()');
+  for (const type of ['rawKeyDown', 'keyUp'])
+    await command('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight' });
+  assert.deepEqual(await evaluate<object>(notation), {
+    selected: 'false-1,true0',
+    focused: 'HTML',
+    label: 'HTML',
+    code: '<img',
+    panel: 'html-typing',
+  });
+  await evaluate('pf.card("typing").querySelector("[data-kind=markdown]").click()');
+  assert.deepEqual(await evaluate<object>(notation), {
+    selected: 'true0,false-1',
+    focused: 'HTML',
+    label: 'Markdown',
+    code: '![Ty',
+    panel: 'markdown-typing',
+  });
+
+  // Copying confirms on the button; without clipboard access the snippet is selected and the page says what to do.
+  const copied = await evaluate<{ snippet: string; written: string; selected: string }>(`(async()=>{
+    const card=pf.card("typing"),copy=card.querySelector(".copy"),status=card.querySelector(".status"),snippet=pf.snippet("typing"),settle=()=>new Promise(r=>setTimeout(r,50));
+    let written="";
+    Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{written=text;}}});
+    copy.click();await settle();
+    const success={written,confirmed:copy.classList.contains("copied"),announced:status.textContent,quiet:status.classList.contains("sr")};
+    Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async()=>{throw new Error("denied");}}});
+    copy.click();await settle();
+    const fallback={selected:getSelection().toString().trim(),explained:status.textContent,visible:!status.classList.contains("sr")&&getComputedStyle(status).display!=="none"};
+    pf.commit(pf.field("typing","motion"),false);
+    return {snippet,...success,...fallback,cleared:status.textContent};
+  })()`);
+  assert.deepEqual(copied, {
+    snippet: copied.snippet,
+    written: copied.snippet,
+    confirmed: true,
+    announced: 'Copied to the clipboard.',
+    quiet: true,
+    selected: copied.snippet,
+    explained: 'The clipboard is out of reach. The snippet is selected: press Ctrl+C or Cmd+C.',
+    visible: true,
+    cleared: '',
+  });
+  await until(
+    '!pf.card("typing").querySelector(".copy").classList.contains("copied")',
+    'Copy button did not return to its idle label',
+  );
+
+  // On a wide screen the preview and the copy button stay in view beside the last option of an open card.
+  const beside = await evaluate<boolean[]>(`(async()=>{
+    document.documentElement.style.scrollBehavior="auto";
+    const card=pf.card("stats"),bar=document.querySelector(".toolbar").getBoundingClientRect().height;
+    card.querySelectorAll("details").forEach(d=>{d.open=true;});
+    card.querySelector(".apply").scrollIntoView({block:"end"});
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    return ["img",".copy",".apply button"].map(s=>{const r=card.querySelector(s).getBoundingClientRect();return r.top>=bar&&r.bottom<innerHeight+1;});
+  })()`);
+  assert.deepEqual(beside, [true, true, true], 'image, copy button and Apply are in view together');
+
+  // A preview that cannot be loaded says so, and the next update tries again although its address is the same.
+  offline = true;
+  await evaluate('pf.commit(pf.theme(),"dracula")');
+  await until('pf.live().every(pf.failed)', 'A failed preview did not show its message');
+  assert.match(
+    await evaluate<string>('pf.card("balote").querySelector(".error").textContent'),
+    /could not be loaded/,
+  );
+  offline = false;
+  await evaluate('document.getElementById("global").requestSubmit()');
+  await until('pf.live().every(pf.shown)', 'Updating did not retry the failed previews');
+
+  // A visitor who prefers dark and reduced motion starts on the dark theme with still previews; an address
+  // that names a theme wins.
+  await media('dark', 'reduce');
+  await open(origin);
+  const preferred = `({theme:pf.theme().value,balote:pf.query("balote"),animated:[...document.images].filter(img=>/format=gif/.test(img.getAttribute("src")??"")).length,
+    stage:getComputedStyle(pf.card("balote").querySelector(".stage")).backgroundColor,scroll:getComputedStyle(document.documentElement).scrollBehavior,page:getComputedStyle(document.body).backgroundColor})`;
+  const dark = {
+    theme: 'dark',
+    balote: 'theme=dark',
+    animated: 0,
+    stage: rgb(themes.dark.bg),
+    scroll: 'auto',
+    page: 'rgb(13, 17, 23)',
+  };
+  assert.deepEqual(await evaluate<object>(preferred), dark);
+  await open(`${origin}/?theme=light`);
+  assert.deepEqual(await evaluate<object>(preferred), {
+    ...dark,
+    theme: 'light',
+    balote: '',
+    stage: rgb(themes.light.bg),
+  });
+  await media('light', 'no-preference');
+
+  // Phones, with and without GitHub data, folded and with every option open: nothing wider than the screen,
+  // no snippet cut off, room to type a username, and controls large enough to touch.
+  for (const [url, width] of [
+    [origin, 320],
+    [dataOrigin, 320],
+    [dataOrigin, 390],
+  ] as const) {
+    await screen(width, 640, true);
+    await open(url);
+    assert.equal(await evaluate<number>('document.querySelectorAll("article details[open]").length'), 0);
+    for (const unfold of [false, true]) {
+      if (unfold) await evaluate('document.querySelectorAll("details").forEach(d=>{d.open=true;})');
+      // Measured against the device width: a phone browser widens its viewport to fit content that is too wide.
+      const fit =
+        await evaluate<object>(`({overflow:document.documentElement.scrollWidth-${width},username:pf.username().getBoundingClientRect().width>=72,
+        small:[...document.querySelectorAll("button,select,input:not([type=hidden]):not([type=checkbox]),summary,a.open,a.btn,.links a")].filter(e=>e.checkVisibility()&&e.getBoundingClientRect().height<44).map(e=>e.tagName+"."+e.className),
+        clipped:[...document.querySelectorAll("article code")].filter(code=>code.checkVisibility()&&code.scrollWidth>code.clientWidth).map(code=>code.closest("article").dataset.component),
+        outside:[...document.querySelectorAll("header *,.toolbar *,main *,aside *,footer *")].filter(e=>e.checkVisibility()&&!e.closest("svg,.sr")&&e.getBoundingClientRect().right>${width}+.5).map(e=>e.tagName+"."+e.className)})`);
+      assert.deepEqual(
+        fit,
+        { overflow: 0, username: true, small: [], clipped: [], outside: [] },
+        `${url} at ${width}px${unfold ? ', unfolded' : ''}`,
+      );
+    }
+  }
+  assert.deepEqual(problems, [], 'no refused resource and no uncaught error');
+
   // A typing banner of several lines draws one line at a time, as an image (as GitHub shows it) and
   // inline. Each line ends left of the one before, so a line still drawn under a later one shows as
   // ink right of the later line's end. Slots of 3 s: each line is typed by 1.5 s into its slot.
@@ -327,7 +677,7 @@ try {
   }
   assert.equal(alone, 6, `image, repeat=false: ink ends at ${last}, the last line at ${ends[2]}`);
   console.log(
-    'Chrome gallery integration passed: metadata-driven controls, available image decoding, disabled previews, independent form updates, card languages, canonical gallery addresses and typing banner lines',
+    'Chrome gallery integration passed: metadata-driven controls, available image decoding, disabled previews, independent form updates, card languages, canonical gallery addresses, live updates, colors, copying, theme and motion preferences, load failures, phone screens, the content security policy and typing banner lines',
   );
 } finally {
   // Ask Chrome to close with all its helper processes, then force it if it does not.
@@ -344,8 +694,10 @@ try {
     chrome.kill();
     await Promise.race([exited, delay(2000)]);
   }
-  server.closeAllConnections();
-  await new Promise<void>((r) => server.close(() => r()));
+  for (const s of [server, dataServer]) {
+    s.closeAllConnections();
+    await new Promise<void>((r) => s.close(() => r()));
+  }
   // Chrome may hold profile files briefly after exit; a leftover temp folder must not fail the check.
   await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch((error: Error) =>
     console.warn(`Could not remove ${dir}: ${error.message}`),

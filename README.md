@@ -12,7 +12,7 @@ Images for your GitHub profile README: GitHub statistics, streaks, a contributio
 ## Quick start
 
 1. Open the [gallery](https://github-profile-forge.liuzhongli.workers.dev), type your GitHub username and pick a theme.
-2. Adjust the options of a card, then press **Copy**.
+2. Adjust the options of an image, then press **Copy Markdown**.
 3. Paste the Markdown into your profile README (the repository named after your username).
 
 ```md
